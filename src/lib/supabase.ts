@@ -122,7 +122,11 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
 /**
  * Supabase Auth Methods
  */
-export async function signUpWithSupabase(email: string, password: string): Promise<{
+export async function signUpWithSupabase(
+  email: string,
+  password: string,
+  fullName?: string
+): Promise<{
   user: User | null;
   session: Session | null;
   error?: string;
@@ -130,16 +134,91 @@ export async function signUpWithSupabase(email: string, password: string): Promi
   const client = getSupabaseClient();
   if (!client) throw new Error('Supabase is not configured.');
 
+  const trimmedName = fullName?.trim() || '';
+
   const { data, error } = await client.auth.signUp({
     email: email.trim().toLowerCase(),
     password,
+    options: {
+      data: trimmedName ? { full_name: trimmedName } : undefined,
+    },
   });
 
   if (error) {
     return { user: null, session: null, error: error.message };
   }
 
+  // If user is created and session is active, attempt to populate user_profiles table if present
+  if (data.user && trimmedName && data.session) {
+    try {
+      await client.from('user_profiles').upsert({
+        id: data.user.id,
+        full_name: trimmedName,
+        updated_at: new Date().toISOString(),
+      });
+    } catch {
+      // Graceful fallback to user_metadata
+    }
+  }
+
   return { user: data.user, session: data.session };
+}
+
+export async function updateSupabaseProfile({ fullName }: { fullName: string }): Promise<{
+  user: User | null;
+  error?: string;
+}> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase is not configured.');
+
+  const trimmed = fullName.trim();
+  const { data, error } = await client.auth.updateUser({
+    data: { full_name: trimmed },
+  });
+
+  if (error) {
+    return { user: null, error: error.message };
+  }
+
+  if (data.user) {
+    try {
+      await client.from('user_profiles').upsert({
+        id: data.user.id,
+        full_name: trimmed,
+        updated_at: new Date().toISOString(),
+      });
+    } catch {
+      // Gracefully continue with auth user_metadata
+    }
+  }
+
+  return { user: data.user };
+}
+
+export async function getSupabaseProfile(userId: string): Promise<{ fullName: string } | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  try {
+    const { data, error } = await client
+      .from('user_profiles')
+      .select('full_name')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (!error && data?.full_name) {
+      return { fullName: data.full_name };
+    }
+  } catch {
+    // fallback to user_metadata
+  }
+
+  const { data: userData } = await client.auth.getUser();
+  if (userData.user?.user_metadata?.full_name) {
+    return { fullName: userData.user.user_metadata.full_name };
+  }
+
+  return null;
 }
 
 export async function signInWithSupabase(email: string, password: string): Promise<{

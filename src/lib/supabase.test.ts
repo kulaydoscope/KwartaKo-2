@@ -36,3 +36,10 @@ test('Supabase health check: returns structured response without unhandled excep
   assert.equal(typeof health.projectRef, 'string');
   assert.ok(health.latencyMs >= 0);
 });
+
+test('Supabase profile functions: method signatures and error handling', async () => {
+  // Test getSupabaseProfile without valid authenticated session returns null safely
+  const profile = await import('./supabase.ts').then((m) => m.getSupabaseProfile('non-existent-user-id'));
+  assert.strictEqual(profile, null);
+});
+

@@ -277,6 +277,14 @@ CREATE TABLE IF NOT EXISTS public.migration_batches (
 );
 ALTER TABLE public.migration_batches ENABLE ROW LEVEL SECURITY;
 
+-- 14. User Profiles (Full Name & Account Metadata)
+CREATE TABLE IF NOT EXISTS public.user_profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  full_name TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+ALTER TABLE public.user_profiles ENABLE ROW LEVEL SECURITY;
+
 -- ==============================================================================
 -- Row Level Security (RLS) Explicit Policies (Static SQL)
 -- ==============================================================================
@@ -359,6 +367,12 @@ CREATE POLICY "mig_policy" ON public.migration_batches FOR ALL
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 
+-- 14. user_profiles
+DROP POLICY IF EXISTS "profile_policy" ON public.user_profiles;
+CREATE POLICY "profile_policy" ON public.user_profiles FOR ALL
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
+
 -- ==============================================================================
 -- Realtime Synchronization Publication Configuration
 -- ==============================================================================
@@ -376,7 +390,8 @@ DECLARE
     'future_expenses',
     'deliveries',
     'categories',
-    'tracker_preferences'
+    'tracker_preferences',
+    'user_profiles'
   ];
 BEGIN
   FOREACH target_table IN ARRAY pub_tables LOOP

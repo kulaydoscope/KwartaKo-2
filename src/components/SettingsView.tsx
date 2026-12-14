@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
   Archive,
@@ -106,21 +106,63 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
     latencyMs: cloudLatency,
     connectionError: cloudConnError,
     supabaseUser,
+    fullName: cloudFullNameState,
     isAuthLoading: isCloudAuthLoading,
     authError: cloudAuthError,
     authNotice: cloudAuthNotice,
     checkConnection: checkCloudConnection,
     login: loginCloud,
     register: registerCloud,
+    updateProfile: updateCloudProfile,
     logout: logoutCloud,
     clearAuthMessages: clearCloudMessages,
   } = useSupabase();
 
   const [cloudEmail, setCloudEmail] = useState('');
   const [cloudPassword, setCloudPassword] = useState('');
+  const [regFullName, setRegFullName] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [isCloudSignUpMode, setIsCloudSignUpMode] = useState(false);
   const [cloudActionMsg, setCloudActionMsg] = useState<string | null>(null);
   const [cloudActionErr, setCloudActionErr] = useState<string | null>(null);
+
+  // Cloud Profile Full Name editing state
+  const [profileFullNameInput, setProfileFullNameInput] = useState(cloudFullNameState || '');
+  const [profileUpdateMsg, setProfileUpdateMsg] = useState<string | null>(null);
+  const [profileUpdateErr, setProfileUpdateErr] = useState<string | null>(null);
+  const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
+
+  useEffect(() => {
+    if (cloudFullNameState) {
+      setProfileFullNameInput(cloudFullNameState);
+    }
+  }, [cloudFullNameState]);
+
+  const handleSaveCloudFullName = async (e: FormEvent) => {
+    e.preventDefault();
+    setProfileUpdateErr(null);
+    setProfileUpdateMsg(null);
+
+    const trimmed = profileFullNameInput.trim();
+    if (!trimmed) {
+      setProfileUpdateErr('Full name cannot be blank.');
+      return;
+    }
+
+    setIsUpdatingProfile(true);
+    try {
+      const res = await updateCloudProfile(trimmed);
+      if (!res.success) {
+        setProfileUpdateErr(res.error ?? 'Failed to update full name.');
+      } else {
+        setProfileUpdateMsg('Full name updated successfully.');
+      }
+    } catch (err) {
+      setProfileUpdateErr(err instanceof Error ? err.message : 'Update failed.');
+    } finally {
+      setIsUpdatingProfile(false);
+    }
+  };
 
   const handleCloudAuth = async (e: FormEvent) => {
     e.preventDefault();
@@ -128,13 +170,25 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
     setCloudActionMsg(null);
     clearCloudMessages();
 
-    if (!cloudEmail || !cloudPassword) {
-      setCloudActionErr('Please enter both email and password.');
-      return;
-    }
-
     if (isCloudSignUpMode) {
-      const res = await registerCloud(cloudEmail, cloudPassword);
+      if (!regFullName.trim()) {
+        setCloudActionErr('Please enter your full name.');
+        return;
+      }
+      if (!cloudEmail || !cloudPassword) {
+        setCloudActionErr('Please enter both email and password.');
+        return;
+      }
+      if (cloudPassword.length < 6) {
+        setCloudActionErr('Password must be at least 6 characters.');
+        return;
+      }
+      if (cloudPassword !== regConfirmPassword) {
+        setCloudActionErr('Passwords do not match. Please re-enter your password.');
+        return;
+      }
+
+      const res = await registerCloud(cloudEmail, cloudPassword, regFullName.trim());
       if (!res.success) {
         setCloudActionErr(res.error ?? 'Registration failed.');
       } else {
@@ -144,8 +198,13 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
             : 'Successfully created account and connected to Supabase Cloud!'
         );
         setCloudPassword('');
+        setRegConfirmPassword('');
       }
     } else {
+      if (!cloudEmail || !cloudPassword) {
+        setCloudActionErr('Please enter both email and password.');
+        return;
+      }
       const res = await loginCloud(cloudEmail, cloudPassword);
       if (!res.success) {
         setCloudActionErr(res.error ?? 'Sign in failed. Check your email and password.');
@@ -302,6 +361,66 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
 
         {ownerErr && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{ownerErr}</p>}
         {ownerMsg && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{ownerMsg}</p>}
+
+        {/* Supabase Cloud Full Name Profile */}
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-[#00A651]" />
+              <h3 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Cloud Profile (Supabase Free)
+              </h3>
+            </div>
+            {supabaseUser ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Connected ({supabaseUser.email})</span>
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                Sign in to Supabase Cloud below to sync profile
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Maintain your Full Name associated with your Supabase authenticated account. Protected by Row Level Security.
+          </p>
+
+          {supabaseUser ? (
+            <form onSubmit={handleSaveCloudFullName} className="flex flex-wrap items-end gap-3">
+              <div className="w-72 max-w-full">
+                <label htmlFor="profile-fullname-input" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Full Name
+                </label>
+                <input
+                  id="profile-fullname-input"
+                  type="text"
+                  required
+                  maxLength={80}
+                  placeholder="e.g. Juan Dela Cruz"
+                  value={profileFullNameInput}
+                  onChange={(e) => setProfileFullNameInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isUpdatingProfile}
+                className="px-4 py-2 rounded-lg bg-[#00A651] hover:bg-[#008f45] text-white text-sm font-semibold disabled:opacity-60 cursor-pointer"
+              >
+                {isUpdatingProfile ? 'Saving...' : 'Update Full Name'}
+              </button>
+            </form>
+          ) : (
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+              Sign in to your Supabase Cloud account in the Cloud section below to edit and maintain your cloud profile.
+            </div>
+          )}
+
+          {profileUpdateErr && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{profileUpdateErr}</p>}
+          {profileUpdateMsg && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{profileUpdateMsg}</p>}
+        </div>
       </section>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
@@ -624,24 +743,61 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
           </div>
 
           {supabaseUser ? (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div>
-                <p className="text-xs font-medium text-slate-900 dark:text-white">
-                  {supabaseUser.email}
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
-                  UID: {supabaseUser.id}
-                </p>
+            <div className="space-y-4 pt-1">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    {cloudFullNameState || 'Name not set'}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {supabaseUser.email}
+                  </p>
+                  <p className="text-[11px] text-slate-400 font-mono mt-0.5">
+                    UID: {supabaseUser.id}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => logoutCloud()}
+                  disabled={isCloudAuthLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign Out of Cloud</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => logoutCloud()}
-                disabled={isCloudAuthLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sign Out of Cloud</span>
-              </button>
+
+              {/* In-card Full Name update */}
+              <form onSubmit={handleSaveCloudFullName} className="flex flex-wrap items-end gap-3">
+                <div className="w-72 max-w-full">
+                  <label htmlFor="cloud-card-fullname" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Edit Full Name
+                  </label>
+                  <input
+                    id="cloud-card-fullname"
+                    type="text"
+                    required
+                    maxLength={80}
+                    placeholder="e.g. Juan Dela Cruz"
+                    value={profileFullNameInput}
+                    onChange={(e) => setProfileFullNameInput(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isUpdatingProfile}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#00A651] hover:bg-[#008f45] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {isUpdatingProfile ? 'Saving...' : 'Update Name'}
+                </button>
+              </form>
+              {profileUpdateErr && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">{profileUpdateErr}</p>
+              )}
+              {profileUpdateMsg && (
+                <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{profileUpdateMsg}</p>
+              )}
             </div>
           ) : (
             <form onSubmit={handleCloudAuth} className="space-y-3 pt-1">
@@ -678,37 +834,103 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="cloud-email-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Supabase Email
-                  </label>
-                  <input
-                    id="cloud-email-input"
-                    type="email"
-                    required
-                    placeholder="you@example.com"
-                    value={cloudEmail}
-                    onChange={(e) => setCloudEmail(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
-                  />
+              {isCloudSignUpMode ? (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="cloud-reg-fullname" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      id="cloud-reg-fullname"
+                      type="text"
+                      required
+                      maxLength={80}
+                      placeholder="e.g. Juan Dela Cruz"
+                      value={regFullName}
+                      onChange={(e) => setRegFullName(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="cloud-reg-email" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Email Address
+                      </label>
+                      <input
+                        id="cloud-reg-email"
+                        type="email"
+                        required
+                        placeholder="you@example.com"
+                        value={cloudEmail}
+                        onChange={(e) => setCloudEmail(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cloud-reg-password" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Password (min 6 chars)
+                      </label>
+                      <input
+                        id="cloud-reg-password"
+                        type="password"
+                        required
+                        minLength={6}
+                        placeholder="••••••••"
+                        value={cloudPassword}
+                        onChange={(e) => setCloudPassword(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="cloud-reg-confirm" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                        Confirm Password
+                      </label>
+                      <input
+                        id="cloud-reg-confirm"
+                        type="password"
+                        required
+                        minLength={6}
+                        placeholder="••••••••"
+                        value={regConfirmPassword}
+                        onChange={(e) => setRegConfirmPassword(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label htmlFor="cloud-password-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Password (min 6 characters)
-                  </label>
-                  <input
-                    id="cloud-password-input"
-                    type="password"
-                    required
-                    minLength={6}
-                    placeholder="••••••••"
-                    value={cloudPassword}
-                    onChange={(e) => setCloudPassword(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
-                  />
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="cloud-email-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Email Address
+                    </label>
+                    <input
+                      id="cloud-email-input"
+                      type="email"
+                      required
+                      placeholder="you@example.com"
+                      value={cloudEmail}
+                      onChange={(e) => setCloudEmail(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="cloud-password-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Password
+                    </label>
+                    <input
+                      id="cloud-password-input"
+                      type="password"
+                      required
+                      placeholder="••••••••"
+                      value={cloudPassword}
+                      onChange={(e) => setCloudPassword(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {cloudActionErr && (
                 <p role="alert" className="text-xs text-red-600 dark:text-red-400">

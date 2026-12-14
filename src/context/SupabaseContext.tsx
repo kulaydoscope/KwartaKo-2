@@ -10,6 +10,7 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import {
   checkSupabaseHealth,
+  getSupabaseProfile,
   getSupabaseProjectRef,
   getSupabaseSession,
   isSupabaseConfigured,
@@ -17,6 +18,7 @@ import {
   signInWithSupabase,
   signOutFromSupabase,
   signUpWithSupabase,
+  updateSupabaseProfile,
 } from '../lib/supabase';
 
 export type SupabaseConnectionStatus = 'checking' | 'connected' | 'error' | 'unconfigured';
@@ -29,6 +31,7 @@ interface SupabaseContextValue {
   connectionError: string | null;
   supabaseUser: User | null;
   supabaseSession: Session | null;
+  fullName: string;
   isAuthLoading: boolean;
   authError: string | null;
   authNotice: string | null;
@@ -36,8 +39,10 @@ interface SupabaseContextValue {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   register: (
     email: string,
-    password: string
+    password: string,
+    fullName?: string
   ) => Promise<{ success: boolean; requiresEmailConfirmation?: boolean; error?: string }>;
+  updateProfile: (fullName: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   clearAuthMessages: () => void;
 }
@@ -53,6 +58,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
 
   const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
   const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
+  const [fullName, setFullName] = useState<string>('');
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -82,6 +88,24 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refreshProfile = useCallback(async (user: User | null) => {
+    if (!user) {
+      setFullName('');
+      return;
+    }
+    const metaName = (user.user_metadata?.full_name as string) || '';
+    setFullName(metaName);
+
+    try {
+      const profile = await getSupabaseProfile(user.id);
+      if (profile?.fullName) {
+        setFullName(profile.fullName);
+      }
+    } catch {
+      // Keep metaName
+    }
+  }, []);
+
   // Initialize auth state and subscribe to auth changes
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -94,6 +118,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
       .then((session) => {
         setSupabaseSession(session);
         setSupabaseUser(session?.user ?? null);
+        refreshProfile(session?.user ?? null);
         setIsAuthLoading(false);
       })
       .catch((err) => {
@@ -105,6 +130,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     const unsubscribe = onSupabaseAuthStateChange((_event, session) => {
       setSupabaseSession(session);
       setSupabaseUser(session?.user ?? null);
+      refreshProfile(session?.user ?? null);
     });
 
     // Run connection test
@@ -113,7 +139,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, [checkConnection]);
+  }, [checkConnection, refreshProfile]);
 
   const clearAuthMessages = useCallback(() => {
     setAuthError(null);
@@ -136,9 +162,9 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
 
         setSupabaseUser(res.user);
         setSupabaseSession(res.session);
+        refreshProfile(res.user);
         setAuthNotice(`Signed in as ${res.user?.email}`);
         setIsAuthLoading(false);
-        // Re-ping connection after login to verify authenticated RLS access
         checkConnection();
         return { success: true };
       } catch (err) {
@@ -148,17 +174,17 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
         return { success: false, error: msg };
       }
     },
-    [checkConnection]
+    [checkConnection, refreshProfile]
   );
 
   const register = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string, nameToRegister?: string) => {
       setIsAuthLoading(true);
       setAuthError(null);
       setAuthNotice(null);
 
       try {
-        const res = await signUpWithSupabase(email, password);
+        const res = await signUpWithSupabase(email, password, nameToRegister);
         if (res.error) {
           setAuthError(res.error);
           setIsAuthLoading(false);
@@ -168,6 +194,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
         if (res.session) {
           setSupabaseUser(res.user);
           setSupabaseSession(res.session);
+          if (nameToRegister) setFullName(nameToRegister.trim());
           setAuthNotice(`Account created and signed in as ${res.user?.email}`);
           setIsAuthLoading(false);
           checkConnection();
@@ -190,6 +217,34 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     [checkConnection]
   );
 
+  const updateProfile = useCallback(
+    async (newFullName: string) => {
+      setIsAuthLoading(true);
+      setAuthError(null);
+      setAuthNotice(null);
+
+      try {
+        const res = await updateSupabaseProfile({ fullName: newFullName });
+        if (res.error) {
+          setAuthError(res.error);
+          setIsAuthLoading(false);
+          return { success: false, error: res.error };
+        }
+
+        setFullName(newFullName.trim());
+        setAuthNotice('Profile full name updated successfully.');
+        setIsAuthLoading(false);
+        return { success: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to update profile name.';
+        setAuthError(msg);
+        setIsAuthLoading(false);
+        return { success: false, error: msg };
+      }
+    },
+    []
+  );
+
   const logout = useCallback(async () => {
     setIsAuthLoading(true);
     setAuthError(null);
@@ -197,6 +252,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
       await signOutFromSupabase();
       setSupabaseUser(null);
       setSupabaseSession(null);
+      setFullName('');
       setAuthNotice('Signed out from Supabase Cloud.');
       checkConnection();
     } catch (err) {
@@ -215,12 +271,14 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
       connectionError,
       supabaseUser,
       supabaseSession,
+      fullName,
       isAuthLoading,
       authError,
       authNotice,
       checkConnection,
       login,
       register,
+      updateProfile,
       logout,
       clearAuthMessages,
     }),
@@ -231,12 +289,14 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
       connectionError,
       supabaseUser,
       supabaseSession,
+      fullName,
       isAuthLoading,
       authError,
       authNotice,
       checkConnection,
       login,
       register,
+      updateProfile,
       logout,
       clearAuthMessages,
     ]
