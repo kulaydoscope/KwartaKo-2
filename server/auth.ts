@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import argon2 from 'argon2';
+import { hash as argon2Hash, verify as argon2Verify } from '@node-rs/argon2';
 import type { NextFunction, Request, Response } from 'express';
 import { getDb, rowToUserProfile, runInImmediateTx, seedUserDefaults } from './db.ts';
 import {
@@ -27,8 +27,8 @@ declare global {
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  return argon2.hash(password, {
-    type: argon2.argon2id,
+  return argon2Hash(password, {
+    algorithm: 2,
     memoryCost: 19456,
     timeCost: 2,
     parallelism: 1,
@@ -37,7 +37,7 @@ export async function hashPassword(password: string): Promise<string> {
 
 export async function verifyPassword(hash: string, password: string): Promise<boolean> {
   try {
-    return await argon2.verify(hash, password);
+    return await argon2Verify(hash, password);
   } catch {
     return false;
   }
