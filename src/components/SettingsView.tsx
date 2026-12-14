@@ -1,10 +1,18 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  AlertCircle,
   Archive,
   ArrowLeftRight,
+  CheckCircle2,
+  Cloud,
+  Database,
   Download,
+  Loader2,
+  LogIn,
+  LogOut,
   Pencil,
   RotateCcw,
+  ShieldCheck,
   Store,
   Trash2,
   Upload,
@@ -13,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
+import { useSupabase } from '../context/SupabaseContext';
 import {
   CATEGORY_ICON_MAP,
   SELECTABLE_CATEGORY_ICONS,
@@ -88,6 +97,64 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [backupErr, setBackupErr] = useState<string | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+
+  // Supabase Cloud State (Phase 2 Integration)
+  const {
+    isConfigured: isCloudConfigured,
+    projectRef: cloudProjectRef,
+    connectionStatus: cloudStatus,
+    latencyMs: cloudLatency,
+    connectionError: cloudConnError,
+    supabaseUser,
+    isAuthLoading: isCloudAuthLoading,
+    authError: cloudAuthError,
+    authNotice: cloudAuthNotice,
+    checkConnection: checkCloudConnection,
+    login: loginCloud,
+    register: registerCloud,
+    logout: logoutCloud,
+    clearAuthMessages: clearCloudMessages,
+  } = useSupabase();
+
+  const [cloudEmail, setCloudEmail] = useState('');
+  const [cloudPassword, setCloudPassword] = useState('');
+  const [isCloudSignUpMode, setIsCloudSignUpMode] = useState(false);
+  const [cloudActionMsg, setCloudActionMsg] = useState<string | null>(null);
+  const [cloudActionErr, setCloudActionErr] = useState<string | null>(null);
+
+  const handleCloudAuth = async (e: FormEvent) => {
+    e.preventDefault();
+    setCloudActionErr(null);
+    setCloudActionMsg(null);
+    clearCloudMessages();
+
+    if (!cloudEmail || !cloudPassword) {
+      setCloudActionErr('Please enter both email and password.');
+      return;
+    }
+
+    if (isCloudSignUpMode) {
+      const res = await registerCloud(cloudEmail, cloudPassword);
+      if (!res.success) {
+        setCloudActionErr(res.error ?? 'Registration failed.');
+      } else {
+        setCloudActionMsg(
+          res.requiresEmailConfirmation
+            ? 'Account created! If confirmation is required, please check your inbox (or turn off "Confirm email" in Supabase Auth settings for instant sign-ins).'
+            : 'Successfully created account and connected to Supabase Cloud!'
+        );
+        setCloudPassword('');
+      }
+    } else {
+      const res = await loginCloud(cloudEmail, cloudPassword);
+      if (!res.success) {
+        setCloudActionErr(res.error ?? 'Sign in failed. Check your email and password.');
+      } else {
+        setCloudActionMsg('Successfully signed in to Supabase Cloud!');
+        setCloudPassword('');
+      }
+    }
+  };
 
   const handleSaveOwnerName = async (e: FormEvent) => {
     e.preventDefault();
@@ -451,6 +518,243 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
               )}
             </div>
           ))}
+        </div>
+      </section>
+
+      {/* Supabase Free Cloud (Phase 2 Client Integration) */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[#00A651]">
+              <Cloud className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <span>Supabase Free Cloud</span>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300">
+                  Zero-Cost Storage
+                </span>
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                PostgreSQL database and authentication connected directly via the Supabase client SDK.
+              </p>
+            </div>
+          </div>
+
+          {/* Connection Status Pill & Check Button */}
+          <div className="flex items-center gap-2 shrink-0">
+            {cloudStatus === 'connected' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>Connected {cloudLatency ? `(${cloudLatency}ms)` : ''}</span>
+              </span>
+            )}
+            {cloudStatus === 'checking' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800 text-xs font-medium text-blue-700 dark:text-blue-300">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Checking...</span>
+              </span>
+            )}
+            {cloudStatus === 'error' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 text-xs font-medium text-red-700 dark:text-red-300">
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>Connection Error</span>
+              </span>
+            )}
+            {cloudStatus === 'unconfigured' && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-xs font-medium text-slate-600 dark:text-slate-400">
+                <span>Not Configured</span>
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => checkCloudConnection()}
+              disabled={cloudStatus === 'checking'}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${cloudStatus === 'checking' ? 'animate-spin' : ''}`} />
+              <span>Test Connection</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active Storage Engine Banner */}
+        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                Active Storage Engine: Local SQLite (<code className="font-mono text-[11px]">.data/kwartako.db</code>)
+              </span>
+            </div>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+              Active Default
+            </span>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            KwartaKo is operating on your existing SQLite database. All transactions, accounts, and calculations are strictly preserved. Full data migration will remain locked until your explicit approval.
+          </p>
+          {cloudProjectRef && (
+            <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800/60 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>
+                Supabase Project ID: <span className="font-mono font-medium text-slate-700 dark:text-slate-300">{cloudProjectRef}</span> (Row Level Security Enabled)
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Supabase User Authentication State */}
+        <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+              Supabase Free User Authentication
+            </span>
+            {supabaseUser ? (
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Authenticated</span>
+              </span>
+            ) : (
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Not signed into cloud account
+              </span>
+            )}
+          </div>
+
+          {supabaseUser ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div>
+                <p className="text-xs font-medium text-slate-900 dark:text-white">
+                  {supabaseUser.email}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                  UID: {supabaseUser.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => logoutCloud()}
+                disabled={isCloudAuthLoading}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sign Out of Cloud</span>
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleCloudAuth} className="space-y-3 pt-1">
+              <div className="flex items-center gap-3 pb-1 border-b border-slate-100 dark:border-slate-800 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCloudSignUpMode(false);
+                    setCloudActionErr(null);
+                    setCloudActionMsg(null);
+                  }}
+                  className={`font-medium pb-1.5 border-b-2 transition-colors cursor-pointer ${
+                    !isCloudSignUpMode
+                      ? 'border-[#00A651] text-[#00A651]'
+                      : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                  }`}
+                >
+                  Sign In to Cloud
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCloudSignUpMode(true);
+                    setCloudActionErr(null);
+                    setCloudActionMsg(null);
+                  }}
+                  className={`font-medium pb-1.5 border-b-2 transition-colors cursor-pointer ${
+                    isCloudSignUpMode
+                      ? 'border-[#00A651] text-[#00A651]'
+                      : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                  }`}
+                >
+                  Create Cloud Account
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="cloud-email-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Supabase Email
+                  </label>
+                  <input
+                    id="cloud-email-input"
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={cloudEmail}
+                    onChange={(e) => setCloudEmail(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cloud-password-input" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Password (min 6 characters)
+                  </label>
+                  <input
+                    id="cloud-password-input"
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="••••••••"
+                    value={cloudPassword}
+                    onChange={(e) => setCloudPassword(e.target.value)}
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                  />
+                </div>
+              </div>
+
+              {cloudActionErr && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {cloudActionErr}
+                </p>
+              )}
+              {cloudActionMsg && (
+                <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">
+                  {cloudActionMsg}
+                </p>
+              )}
+              {cloudAuthNotice && (
+                <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">
+                  {cloudAuthNotice}
+                </p>
+              )}
+              {cloudAuthError && (
+                <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                  {cloudAuthError}
+                </p>
+              )}
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                  Direct HTTPS authentication with your Supabase Free project.
+                </span>
+                <button
+                  type="submit"
+                  disabled={isCloudAuthLoading}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#00A651] hover:bg-[#008f45] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {isCloudAuthLoading ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>{isCloudSignUpMode ? 'Create Free Account' : 'Sign In'}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </section>
 

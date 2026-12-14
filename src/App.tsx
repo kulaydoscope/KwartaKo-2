@@ -14,6 +14,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { TransactionsView } from './components/TransactionsView';
+import { SupabaseProvider } from './context/SupabaseContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
 import type { LegacyLocalBundle, TransactionRecord, TransactionType } from './types/finance';
@@ -165,10 +166,12 @@ function KwartaKoShell() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <FinanceProvider>
-        <KwartaKoShell />
-      </FinanceProvider>
-    </AuthProvider>
+    <SupabaseProvider>
+      <AuthProvider>
+        <FinanceProvider>
+          <KwartaKoShell />
+        </FinanceProvider>
+      </AuthProvider>
+    </SupabaseProvider>
   );
 }
