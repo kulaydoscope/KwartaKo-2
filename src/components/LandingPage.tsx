@@ -206,7 +206,7 @@ export function LandingPage() {
 
                 <div className="relative z-10 flex flex-col items-center text-center space-y-5">
                   <div className="p-4 rounded-2xl border border-emerald-400/20 bg-emerald-950/50">
-                    <KwartaKoEmblem size={108} interactive />
+                    <KwartaKoEmblem size={108} />
                   </div>
 
                   <div>
