@@ -3,6 +3,7 @@ import {
   buildDefaultCategories,
   buildDefaultLiabilities,
   buildDefaultPlatforms,
+  normalizeLedgerSnapshot,
 } from '../lib/financeMath';
 import type {
   AmbiguousMatch,
@@ -34,34 +35,67 @@ export class ApiError extends Error {
 
 async function request<T>(
   url: string,
-  options: RequestInit & { signal?: AbortSignal } = {}
+  options: RequestInit & { signal?: AbortSignal; timeoutMs?: number } = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers);
+  const { timeoutMs, signal: externalSignal, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers);
   headers.set('X-Requested-With', 'KwartaKo');
-  if (options.body && !headers.has('Content-Type')) {
+  if (fetchOptions.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+
+  const controller = timeoutMs ? new AbortController() : null;
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const onExternalAbort = () => controller?.abort();
+
+  if (controller) {
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
   }
 
   let response: Response;
   try {
     response = await fetch(url, {
-      ...options,
+      ...fetchOptions,
       headers,
+      signal: controller ? controller.signal : externalSignal,
       credentials: 'include',
     });
   } catch (err) {
+    if (timedOut) {
+      throw new ApiError('Request timed out while contacting server.', 0, 'NETWORK_ERROR');
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
     }
     throw new ApiError('Network connection unavailable.', 0, 'NETWORK_ERROR');
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (controller && externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
   }
 
   const text = await response.text();
   let data: Record<string, unknown> = {};
+  let parseFailed = false;
   if (text) {
     try {
-      data = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as Record<string, unknown>;
+      } else {
+        parseFailed = true;
+      }
     } catch {
+      parseFailed = true;
       data = {};
     }
   }
@@ -74,6 +108,10 @@ async function request<T>(
     const code = typeof data.code === 'string' ? data.code : 'API_ERROR';
     const conflict = data.conflict as Omit<ConflictRecordItem, 'id' | 'opId' | 'detectedAt'> | undefined;
     throw new ApiError(message, response.status, code, conflict);
+  }
+
+  if (parseFailed) {
+    throw new ApiError('Received an invalid response from the server.', 502, 'INVALID_RESPONSE');
   }
 
   return data as T;
@@ -163,16 +201,13 @@ function loadClientLedger(user?: UserProfile | null): LedgerSnapshot {
   try {
     const raw = localStorage.getItem(CLIENT_LEDGER_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as LedgerSnapshot;
-      if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.categories)) {
-        return {
-          ...parsed,
-          user: effectiveUser,
-        };
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return normalizeLedgerSnapshot(parsed, effectiveUser);
       }
     }
   } catch {
-    // ignore
+    // ignore corrupted local fallback
   }
 
   const initial = buildDefaultClientLedger(effectiveUser);
@@ -281,7 +316,7 @@ export const api = {
     try {
       return await request<{ authenticated: boolean; user: UserProfile | null; sessionId?: string }>(
         '/api/auth/session',
-        { method: 'GET', signal }
+        { method: 'GET', signal, timeoutMs: 10000 }
       );
     } catch (err) {
       if (isStaticHostingError(err)) {
@@ -462,7 +497,8 @@ export const api = {
 
   async getLedger(signal?: AbortSignal) {
     try {
-      return await request<LedgerSnapshot>('/api/ledger', { method: 'GET', signal });
+      const raw = await request<LedgerSnapshot>('/api/ledger', { method: 'GET', signal, timeoutMs: 12000 });
+      return normalizeLedgerSnapshot(raw);
     } catch (err) {
       if (isStaticHostingError(err)) {
         return loadClientLedger();

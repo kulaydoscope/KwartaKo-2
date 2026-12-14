@@ -89,16 +89,9 @@ export function QuickAddModal({
       );
       setNotes('');
     }
-  }, [
-    isOpen,
-    initialType,
-    initialDate,
-    editingTransaction,
-    todayIso,
-    activeExpenseCategories,
-    activeIncomeCategories,
-    defaultAccount,
-  ]);
+    // Only initialize when modal opens or the target item changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialType, initialDate, editingTransaction]);
 
   if (!isOpen) return null;
 

@@ -54,6 +54,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 401) {
           setSessionNotice(err.message);
+        } else if (err instanceof ApiError) {
+          setSessionNotice('Server connection is temporarily unavailable. Click Get Started when ready.');
         }
         setUser(null);
         setSessionId(null);

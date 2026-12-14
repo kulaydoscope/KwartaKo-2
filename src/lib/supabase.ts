@@ -16,18 +16,34 @@ function getEnvVar(key: string): string | undefined {
   return undefined;
 }
 
-const supabaseUrl = getEnvVar('VITE_SUPABASE_URL');
-const supabaseAnonKey = getEnvVar('VITE_SUPABASE_ANON_KEY');
+const supabaseUrl = getEnvVar('VITE_SUPABASE_URL')?.trim();
+const supabaseAnonKey = getEnvVar('VITE_SUPABASE_ANON_KEY')?.trim();
 
-export const isSupabaseConfigured = Boolean(
-  typeof supabaseUrl === 'string' &&
-    supabaseUrl.trim() !== '' &&
-    typeof supabaseAnonKey === 'string' &&
-    supabaseAnonKey.trim() !== ''
-);
+function isPlaceholderConfig(url?: string, key?: string): boolean {
+  if (!url || !key) return true;
+  const lowerUrl = url.toLowerCase();
+  const lowerKey = key.toLowerCase();
+  if (
+    lowerUrl.includes('your-project-ref') ||
+    lowerUrl.includes('example.supabase.co') ||
+    lowerUrl.includes('placeholder') ||
+    lowerKey.includes('your-anon-public-key') ||
+    lowerKey.includes('placeholder')
+  ) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol !== 'https:' && parsed.protocol !== 'http:';
+  } catch {
+    return true;
+  }
+}
+
+export const isSupabaseConfigured = !isPlaceholderConfig(supabaseUrl, supabaseAnonKey);
 
 export function getSupabaseProjectRef(): string {
-  if (!supabaseUrl) return '';
+  if (!isSupabaseConfigured || !supabaseUrl) return '';
   try {
     const parsed = new URL(supabaseUrl);
     return parsed.hostname.split('.')[0] || '';
@@ -39,22 +55,26 @@ export function getSupabaseProjectRef(): string {
 let cachedClient: SupabaseClient | null = null;
 
 export function getSupabaseClient(): SupabaseClient | null {
-  if (!isSupabaseConfigured) {
+  if (!isSupabaseConfigured || !supabaseUrl || !supabaseAnonKey) {
     return null;
   }
   if (!cachedClient) {
-    cachedClient = createClient(supabaseUrl!, supabaseAnonKey!, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-      realtime: {
-        params: {
-          eventsPerSecond: 10,
+    try {
+      cachedClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
         },
-      },
-    });
+        realtime: {
+          params: {
+            eventsPerSecond: 10,
+          },
+        },
+      });
+    } catch {
+      return null;
+    }
   }
   return cachedClient;
 }
@@ -255,8 +275,12 @@ export async function signOutFromSupabase(): Promise<{ error?: string }> {
 export async function getSupabaseSession(): Promise<Session | null> {
   const client = getSupabaseClient();
   if (!client) return null;
-  const { data } = await client.auth.getSession();
-  return data.session;
+  try {
+    const { data } = await client.auth.getSession();
+    return data.session ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function onSupabaseAuthStateChange(
@@ -265,8 +289,12 @@ export function onSupabaseAuthStateChange(
   const client = getSupabaseClient();
   if (!client) return null;
 
-  const { data } = client.auth.onAuthStateChange(callback);
-  return () => {
-    data.subscription.unsubscribe();
-  };
+  try {
+    const { data } = client.auth.onAuthStateChange(callback);
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  } catch {
+    return null;
+  }
 }

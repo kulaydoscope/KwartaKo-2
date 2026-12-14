@@ -25,18 +25,20 @@ export function usePWAInstall() {
   const [platform, setPlatform] = useState<DetectedPlatform>(() => detectPlatform());
 
   useEffect(() => {
+    const hasMatchMedia = typeof window !== 'undefined' && typeof window.matchMedia === 'function';
     const checkStandalone = () => {
       const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+        (hasMatchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        (typeof window !== 'undefined' &&
+          (window.navigator as unknown as { standalone?: boolean }).standalone === true);
       setIsInstalled(standalone);
     };
     checkStandalone();
     setPlatform(detectPlatform());
 
-    const mq = window.matchMedia('(display-mode: standalone)');
+    const mq = hasMatchMedia ? window.matchMedia('(display-mode: standalone)') : null;
     const handleDisplayChange = () => checkStandalone();
-    mq.addEventListener?.('change', handleDisplayChange);
+    mq?.addEventListener?.('change', handleDisplayChange);
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -52,7 +54,7 @@ export function usePWAInstall() {
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
-      mq.removeEventListener?.('change', handleDisplayChange);
+      mq?.removeEventListener?.('change', handleDisplayChange);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };

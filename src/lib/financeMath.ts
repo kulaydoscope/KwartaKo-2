@@ -5,12 +5,14 @@ import type {
   DeliveryStatus,
   FinancialAccountRecord,
   FutureExpenseRecord,
+  LedgerSnapshot,
   LegacyLocalBundle,
   LiabilityAccountRecord,
   OrderPaymentStatus,
   ShoppingPlatformRecord,
   ThemeMode,
   TransactionRecord,
+  UserProfile,
 } from '../types/finance.ts';
 import { DEFAULT_CATEGORY_STYLES } from './categoryIcons.ts';
 
@@ -1110,3 +1112,80 @@ export function evaluateCalculatorExpression(expr: string): { ok: true; value: s
     return { ok: false, error: err instanceof Error ? err.message : 'Invalid expression' };
   }
 }
+
+function asObjectArray<T>(val: unknown): T[] {
+  if (!Array.isArray(val)) return [];
+  return val.filter((item): item is T => Boolean(item) && typeof item === 'object');
+}
+
+export function normalizeLedgerSnapshot(
+  raw: unknown,
+  fallbackUser?: UserProfile | null
+): LedgerSnapshot {
+  const now = new Date().toISOString();
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawUser = obj.user && typeof obj.user === 'object' ? (obj.user as Record<string, unknown>) : null;
+  const user: UserProfile =
+    rawUser && typeof rawUser.id === 'string' && rawUser.id
+      ? {
+          id: rawUser.id,
+          username: typeof rawUser.username === 'string' ? rawUser.username : 'KwartaKo User',
+          usernameNormalized:
+            typeof rawUser.usernameNormalized === 'string' ? rawUser.usernameNormalized : 'kwartako user',
+          trackerOwnerName:
+            typeof rawUser.trackerOwnerName === 'string' && rawUser.trackerOwnerName
+              ? rawUser.trackerOwnerName
+              : 'KwartaKo User',
+          createdAt: typeof rawUser.createdAt === 'string' ? rawUser.createdAt : now,
+          updatedAt: typeof rawUser.updatedAt === 'string' ? rawUser.updatedAt : now,
+        }
+      : fallbackUser || {
+          id: 'usr_local_default',
+          username: 'KwartaKo User',
+          usernameNormalized: 'kwartako user',
+          trackerOwnerName: 'KwartaKo User',
+          createdAt: now,
+          updatedAt: now,
+        };
+
+  const categories = asObjectArray<CategoryRecord>(obj.categories);
+  const hasAccountsArray = Array.isArray(obj.accounts);
+  const hasLiabilitiesArray = Array.isArray(obj.liabilities);
+  const platforms = asObjectArray<ShoppingPlatformRecord>(obj.platforms);
+  const rawPrefs =
+    obj.preferences && typeof obj.preferences === 'object'
+      ? (obj.preferences as Record<string, unknown>)
+      : {};
+  const theme: ThemeMode =
+    rawPrefs.theme === 'dark' ? 'dark' : rawPrefs.theme === 'black' ? 'black' : 'light';
+  const monthlyBudgetCentavos =
+    typeof rawPrefs.monthlyBudgetCentavos === 'number' &&
+    Number.isSafeInteger(rawPrefs.monthlyBudgetCentavos) &&
+    rawPrefs.monthlyBudgetCentavos > 0
+      ? rawPrefs.monthlyBudgetCentavos
+      : null;
+
+  return {
+    user,
+    transactions: asObjectArray<TransactionRecord>(obj.transactions),
+    futureExpenses: asObjectArray<FutureExpenseRecord>(obj.futureExpenses),
+    deliveries: asObjectArray<DeliveryRecord>(obj.deliveries),
+    categories: categories.length > 0 ? categories : buildDefaultCategories(),
+    accounts: hasAccountsArray ? asObjectArray<FinancialAccountRecord>(obj.accounts) : buildDefaultAccounts(now),
+    liabilities: hasLiabilitiesArray
+      ? asObjectArray<LiabilityAccountRecord>(obj.liabilities)
+      : buildDefaultLiabilities(now),
+    transfers: asObjectArray(obj.transfers),
+    adjustments: asObjectArray(obj.adjustments),
+    repayments: asObjectArray(obj.repayments),
+    platforms: platforms.length > 0 ? platforms : buildDefaultPlatforms(now),
+    preferences: {
+      theme,
+      monthlyBudgetCentavos,
+      version: typeof rawPrefs.version === 'number' && Number.isFinite(rawPrefs.version) ? rawPrefs.version : 1,
+      updatedAt: typeof rawPrefs.updatedAt === 'string' ? rawPrefs.updatedAt : now,
+    },
+    serverSeq: typeof obj.serverSeq === 'number' && Number.isFinite(obj.serverSeq) ? obj.serverSeq : 0,
+  };
+}
+

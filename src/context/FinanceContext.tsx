@@ -14,6 +14,7 @@ import {
   buildDefaultLiabilities,
   buildDefaultPlatforms,
   getManilaTodayIso,
+  normalizeLedgerSnapshot,
 } from '../lib/financeMath';
 import { api, ApiError } from '../services/api';
 import {
@@ -390,6 +391,8 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const clientIdRef = useRef<string>(generateId('client'));
   const sessionGenerationRef = useRef<number>(0);
   const activeUserIdRef = useRef<string | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
   const sseRef = useRef<EventSource | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
 
@@ -455,6 +458,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    saveThemeCache(preferences.theme);
+  }, [preferences.theme]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       const next = getManilaTodayIso();
       setTodayIso((prev) => (prev === next ? prev : next));
@@ -489,19 +496,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const applySnapshot = useCallback(
     (snapshot: Awaited<ReturnType<typeof api.getLedger>>, gen: number, expectedUserId: string) => {
       if (sessionGenerationRef.current !== gen || activeUserIdRef.current !== expectedUserId) return;
-      setTransactions(snapshot.transactions);
-      setDeliveries(snapshot.deliveries);
-      setFutureExpenses(snapshot.futureExpenses);
-      setCategories(snapshot.categories.length > 0 ? snapshot.categories : buildDefaultCategories());
-      setAccounts(snapshot.accounts ?? buildDefaultAccounts());
-      setLiabilities(snapshot.liabilities ?? buildDefaultLiabilities());
-      setTransfers(snapshot.transfers ?? []);
-      setAdjustments(snapshot.adjustments ?? []);
-      setRepayments(snapshot.repayments ?? []);
-      setPlatforms(snapshot.platforms && snapshot.platforms.length > 0 ? snapshot.platforms : buildDefaultPlatforms());
-      setPreferences(snapshot.preferences);
-      saveThemeCache(snapshot.preferences.theme);
-      setAuthenticatedUser(snapshot.user);
+      const currentUser = userRef.current;
+      const safe = normalizeLedgerSnapshot(snapshot, currentUser);
+      setTransactions(safe.transactions);
+      setDeliveries(safe.deliveries);
+      setFutureExpenses(safe.futureExpenses);
+      setCategories(safe.categories);
+      setAccounts(safe.accounts);
+      setLiabilities(safe.liabilities);
+      setTransfers(safe.transfers);
+      setAdjustments(safe.adjustments);
+      setRepayments(safe.repayments);
+      setPlatforms(safe.platforms);
+      setPreferences(safe.preferences);
+      saveThemeCache(safe.preferences.theme);
+      if (
+        snapshot?.user?.id &&
+        (!currentUser ||
+          currentUser.id !== safe.user.id ||
+          currentUser.username !== safe.user.username ||
+          currentUser.trackerOwnerName !== safe.user.trackerOwnerName ||
+          currentUser.updatedAt !== safe.user.updatedAt)
+      ) {
+        setAuthenticatedUser(safe.user);
+      }
     },
     [setAuthenticatedUser]
   );

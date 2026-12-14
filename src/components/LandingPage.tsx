@@ -10,7 +10,7 @@ function getInitialDark(): boolean {
 }
 
 export function LandingPage() {
-  const { enterWithName } = useAuth();
+  const { enterWithName, sessionNotice, clearSessionNotice } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState(getInitialDark);
@@ -40,6 +40,7 @@ export function LandingPage() {
   const handleGetStarted = async () => {
     setLoading(true);
     setError(null);
+    clearSessionNotice();
     try {
       await enterWithName('KwartaKo User');
     } catch (err) {
@@ -118,9 +119,9 @@ export function LandingPage() {
             </button>
           </div>
 
-          {error && (
+          {(error || sessionNotice) && (
             <p role="alert" className="text-xs text-red-600 dark:text-red-400 font-medium pt-1">
-              {error}
+              {error || sessionNotice}
             </p>
           )}
         </div>

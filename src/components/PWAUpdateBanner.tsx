@@ -7,15 +7,25 @@ export function PWAUpdateBanner() {
   const updateFnRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
-    const updateSW = registerSW({
-      onNeedRefresh() {
-        setNeedRefresh(true);
-      },
-      onOfflineReady() {
-        // App shell precached cleanly; no noisy UI needed
-      },
-    });
-    updateFnRef.current = updateSW;
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    try {
+      const updateSW = registerSW({
+        onNeedRefresh() {
+          setNeedRefresh(true);
+        },
+        onOfflineReady() {
+          // App shell precached cleanly; no noisy UI needed
+        },
+        onRegisterError() {
+          // Service worker registration is optional; never block app rendering
+        },
+      });
+      updateFnRef.current = updateSW;
+    } catch {
+      // Ignore environments where service worker registration throws synchronously
+    }
   }, []);
 
   if (!needRefresh) return null;
