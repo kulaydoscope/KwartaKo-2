@@ -33,6 +33,45 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION_TOKEN_KEY = 'kwartako_session_token';
+let memorySessionToken: string | null = null;
+
+function getStoredSessionToken(): string | null {
+  if (memorySessionToken) return memorySessionToken;
+  if (typeof sessionStorage === 'undefined') return null;
+  try {
+    const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    if (token) {
+      memorySessionToken = token;
+      return token;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function setStoredSessionToken(token?: string | null): void {
+  if (!token) return;
+  memorySessionToken = token;
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearStoredSessionToken(): void {
+  memorySessionToken = null;
+  if (typeof sessionStorage === 'undefined') return;
+  try {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function request<T>(
   url: string,
   options: RequestInit & { signal?: AbortSignal; timeoutMs?: number } = {}
@@ -40,6 +79,12 @@ async function request<T>(
   const { timeoutMs, signal: externalSignal, ...fetchOptions } = options;
   const headers = new Headers(fetchOptions.headers);
   headers.set('X-Requested-With', 'KwartaKo');
+  if (!headers.has('Authorization')) {
+    const token = getStoredSessionToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+  }
   if (fetchOptions.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
@@ -47,30 +92,53 @@ async function request<T>(
   const controller = timeoutMs ? new AbortController() : null;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const onExternalAbort = () => controller?.abort();
+  let rejectRace: ((reason?: unknown) => void) | null = null;
 
-  if (controller) {
-    if (externalSignal) {
-      if (externalSignal.aborted) controller.abort();
-      else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  const raceGuards: Promise<never>[] = [];
+  if (timeoutMs || externalSignal) {
+    raceGuards.push(
+      new Promise<never>((_resolve, reject) => {
+        rejectRace = reject;
+      })
+    );
+  }
+
+  const onExternalAbort = () => {
+    controller?.abort();
+    rejectRace?.(new DOMException('The operation was aborted.', 'AbortError'));
+  };
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
     }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  if (controller && timeoutMs) {
     timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
+      rejectRace?.(new ApiError('Request timed out while contacting server.', 0, 'NETWORK_ERROR'));
     }, timeoutMs);
   }
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    const fetchPromise = fetch(url, {
       ...fetchOptions,
       headers,
       signal: controller ? controller.signal : externalSignal,
       credentials: 'include',
     });
+    response =
+      raceGuards.length > 0 ? await Promise.race([fetchPromise, ...raceGuards]) : await fetchPromise;
   } catch (err) {
     if (timedOut) {
       throw new ApiError('Request timed out while contacting server.', 0, 'NETWORK_ERROR');
+    }
+    if (err instanceof ApiError) {
+      throw err;
     }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
@@ -78,7 +146,7 @@ async function request<T>(
     throw new ApiError('Network connection unavailable.', 0, 'NETWORK_ERROR');
   } finally {
     if (timer) clearTimeout(timer);
-    if (controller && externalSignal) {
+    if (externalSignal) {
       externalSignal.removeEventListener('abort', onExternalAbort);
     }
   }
@@ -101,6 +169,9 @@ async function request<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      clearStoredSessionToken();
+    }
     const message =
       typeof data.error === 'string' && data.error
         ? data.error
@@ -332,10 +403,12 @@ export const api = {
 
   async enterWithName(name: string) {
     try {
-      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/enter', {
+      const res = await request<{ user: UserProfile; sessionId: string; token?: string }>('/api/auth/enter', {
         method: 'POST',
         body: JSON.stringify({ name }),
       });
+      setStoredSessionToken(res.token);
+      return res;
     } catch (err) {
       if (isStaticHostingError(err)) {
         const now = new Date().toISOString();
@@ -359,10 +432,12 @@ export const api = {
 
   async register(payload: { username: string; password: string; trackerOwnerName?: string }) {
     try {
-      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/register', {
+      const res = await request<{ user: UserProfile; sessionId: string; token?: string }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      setStoredSessionToken(res.token);
+      return res;
     } catch (err) {
       if (isStaticHostingError(err)) {
         const now = new Date().toISOString();
@@ -386,10 +461,12 @@ export const api = {
 
   async login(payload: { username: string; password: string }) {
     try {
-      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/login', {
+      const res = await request<{ user: UserProfile; sessionId: string; token?: string }>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      setStoredSessionToken(res.token);
+      return res;
     } catch (err) {
       if (isStaticHostingError(err)) {
         const session = getClientSession();
@@ -423,6 +500,8 @@ export const api = {
         return { ok: true };
       }
       throw err;
+    } finally {
+      clearStoredSessionToken();
     }
   },
 
@@ -448,13 +527,19 @@ export const api = {
 
   async changePassword(payload: { currentPassword: string; newPassword: string; revokeAllSessions?: boolean }) {
     try {
-      return await request<{ ok: boolean; signedOutCurrent: boolean; sessionId?: string }>(
+      const res = await request<{ ok: boolean; signedOutCurrent: boolean; sessionId?: string; token?: string }>(
         '/api/account/change-password',
         {
           method: 'POST',
           body: JSON.stringify(payload),
         }
       );
+      if (res.signedOutCurrent) {
+        clearStoredSessionToken();
+      } else if (res.token) {
+        setStoredSessionToken(res.token);
+      }
+      return res;
     } catch (err) {
       if (isStaticHostingError(err)) {
         return { ok: true, signedOutCurrent: false };

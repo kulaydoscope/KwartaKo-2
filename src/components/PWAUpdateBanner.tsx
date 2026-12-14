@@ -10,6 +10,21 @@ export function PWAUpdateBanner() {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
       return;
     }
+    if (!import.meta.env.PROD) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => {});
+      if (typeof caches !== 'undefined') {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(keys.filter((k) => k.includes('workbox') || k.includes('vite-pwa')).map((k) => caches.delete(k)))
+          )
+          .catch(() => {});
+      }
+      return;
+    }
     try {
       const updateSW = registerSW({
         onNeedRefresh() {
