@@ -1044,3 +1044,31 @@ test('AC-15: passwordless name entry creates isolated workspace, sets session co
   assert.notEqual(enterB.data.user.id, enterA.data.user.id);
 });
 
+test('AC-20: profile name updates successfully via both POST and PUT methods', async () => {
+  const enter = await apiReq('/api/auth/enter', {
+    method: 'POST',
+    body: { name: 'Profile Tester' },
+  });
+  assert.equal(enter.status, 201);
+  const token = enter.data.token as string;
+
+  // Update via POST
+  const postRes = await apiReq('/api/account/profile', {
+    method: 'POST',
+    token,
+    body: { trackerOwnerName: 'Updated Name POST' },
+  });
+  assert.equal(postRes.status, 200);
+  assert.equal(postRes.data.user.trackerOwnerName, 'Updated Name POST');
+
+  // Update via PUT
+  const putRes = await apiReq('/api/account/profile', {
+    method: 'PUT',
+    token,
+    body: { trackerOwnerName: 'Updated Name PUT' },
+  });
+  assert.equal(putRes.status, 200);
+  assert.equal(putRes.data.user.trackerOwnerName, 'Updated Name PUT');
+});
+
+

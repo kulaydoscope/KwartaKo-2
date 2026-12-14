@@ -716,7 +716,7 @@ export function registerAuthRoutes(
     res.json({ ok: true, revokedCount: Number(result.changes ?? 0) });
   });
 
-  app.put('/api/account/profile', requireAuth, (req, res) => {
+  const handleProfileUpdate = (req: Request, res: Response) => {
     const auth = req.auth!;
     const body = req.body as Record<string, unknown> | undefined;
     if (body?.userId && body.userId !== auth.user.id) {
@@ -741,5 +741,8 @@ export function registerAuthRoutes(
       )
       .get(auth.user.id) as Record<string, unknown>;
     res.json({ user: rowToUserProfile(updated) });
-  });
+  };
+
+  app.put('/api/account/profile', requireAuth, handleProfileUpdate);
+  app.post('/api/account/profile', requireAuth, handleProfileUpdate);
 }

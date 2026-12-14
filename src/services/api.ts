@@ -131,7 +131,7 @@ export const api = {
 
   updateProfile(payload: { trackerOwnerName: string }) {
     return request<{ user: UserProfile }>('/api/account/profile', {
-      method: 'PUT',
+      method: 'POST',
       body: JSON.stringify(payload),
     });
   },
