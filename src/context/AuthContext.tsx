@@ -38,44 +38,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     api
       .getSession(controller.signal)
-      .then(async (res) => {
+      .then((res) => {
         if (controller.signal.aborted) return;
         if (res.authenticated && res.user) {
           setUser(res.user);
           setSessionId(res.sessionId ?? null);
           setStatus('authenticated');
         } else {
-          try {
-            const enterRes = await api.enterWithName('KwartaKo User');
-            if (controller.signal.aborted) return;
-            setUser(enterRes.user);
-            setSessionId(enterRes.sessionId);
-            setStatus('authenticated');
-          } catch {
-            if (controller.signal.aborted) return;
-            setUser(null);
-            setSessionId(null);
-            setStatus('unauthenticated');
-          }
-        }
-      })
-      .catch(async (err) => {
-        if (controller.signal.aborted) return;
-        if (err instanceof ApiError && err.status === 401) {
-          setSessionNotice(err.message);
-        }
-        try {
-          const enterRes = await api.enterWithName('KwartaKo User');
-          if (controller.signal.aborted) return;
-          setUser(enterRes.user);
-          setSessionId(enterRes.sessionId);
-          setStatus('authenticated');
-        } catch {
-          if (controller.signal.aborted) return;
           setUser(null);
           setSessionId(null);
           setStatus('unauthenticated');
         }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) {
+          setSessionNotice(err.message);
+        }
+        setUser(null);
+        setSessionId(null);
+        setStatus('unauthenticated');
       });
     return () => controller.abort();
   }, []);
