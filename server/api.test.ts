@@ -1006,3 +1006,41 @@ test('AC-19: accounts reconciliation, transfers, balance adjustments, PayLater, 
   assert.equal((await apiReq('/api/records/delivery/ord-tiktok-1', { token: tokenB })).status, 404);
   assert.equal((await apiReq('/api/records/adjustment/adj-cash-1', { token: tokenB })).status, 404);
 });
+
+test('AC-15: passwordless name entry creates isolated workspace, sets session cookie, and seeds defaults', async () => {
+  const bad = await apiReq('/api/auth/enter', {
+    method: 'POST',
+    body: { name: '   ' },
+  });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.data.code, 'INVALID_NAME');
+
+  const enterA = await apiReq('/api/auth/enter', {
+    method: 'POST',
+    body: { name: '  Nicole Santos  ' },
+  });
+  assert.equal(enterA.status, 201);
+  assert.equal(enterA.data.user.trackerOwnerName, 'Nicole Santos');
+  assert.ok(enterA.data.user.id.startsWith('usr_'));
+  assert.ok(enterA.data.token);
+  const setCookie = enterA.headers.get('set-cookie') ?? '';
+  assert.ok(setCookie.includes('kwartako_session='));
+
+  const sessA = await apiReq('/api/auth/session', { token: enterA.data.token });
+  assert.equal(sessA.status, 200);
+  assert.equal(sessA.data.authenticated, true);
+  assert.equal(sessA.data.user.trackerOwnerName, 'Nicole Santos');
+
+  const ledgerA = await apiReq('/api/ledger', { token: enterA.data.token });
+  assert.equal(ledgerA.status, 200);
+  assert.ok(Array.isArray(ledgerA.data.accounts) && ledgerA.data.accounts.length >= 6);
+
+  // Another user entering the same name receives an isolated workspace
+  const enterB = await apiReq('/api/auth/enter', {
+    method: 'POST',
+    body: { name: 'Nicole Santos' },
+  });
+  assert.equal(enterB.status, 201);
+  assert.notEqual(enterB.data.user.id, enterA.data.user.id);
+});
+

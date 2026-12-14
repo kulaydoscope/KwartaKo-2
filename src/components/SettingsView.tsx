@@ -1,11 +1,10 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Archive,
+  ArrowLeftRight,
   Download,
-  KeyRound,
   Pencil,
   RotateCcw,
-  ShieldCheck,
   Store,
   Trash2,
   Upload,
@@ -26,7 +25,7 @@ import {
   parseBackupJson,
   transactionsToCsv,
 } from '../lib/financeMath';
-import { validatePassword, validateTrackerOwnerName, validateUsername } from '../lib/validation';
+import { validateTrackerOwnerName } from '../lib/validation';
 import type { CategoryRecord, LegacyLocalBundle, ThemeMode, TransactionType } from '../types/finance';
 import { CategoryBadge } from './CategoryBadge';
 import { PWAInstallControl } from './PWAInstallControl';
@@ -46,7 +45,7 @@ function downloadFile(content: string, filename: string, mime: string) {
 }
 
 export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
-  const { user, changeUsername, changePassword, revokeOtherSessions, updateTrackerOwnerName } = useAuth();
+  const { user, logout, updateTrackerOwnerName } = useAuth();
   const {
     transactions,
     futureExpenses,
@@ -64,24 +63,10 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
     refreshLegacyLocalData,
   } = useFinance();
 
-  // Tracker Owner Name
+  // Display Name
   const [ownerNameInput, setOwnerNameInput] = useState(user?.trackerOwnerName ?? '');
   const [ownerMsg, setOwnerMsg] = useState<string | null>(null);
   const [ownerErr, setOwnerErr] = useState<string | null>(null);
-
-  // Change Username
-  const [newUsername, setNewUsername] = useState('');
-  const [usernamePassword, setUsernamePassword] = useState('');
-  const [usernameMsg, setUsernameMsg] = useState<string | null>(null);
-  const [usernameErr, setUsernameErr] = useState<string | null>(null);
-
-  // Change Password
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-  const [signOutThisDevice, setSignOutThisDevice] = useState(false);
-  const [passwordMsg, setPasswordMsg] = useState<string | null>(null);
-  const [passwordErr, setPasswordErr] = useState<string | null>(null);
 
   // Categories
   const [catName, setCatName] = useState('');
@@ -110,82 +95,14 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
     setOwnerMsg(null);
     const check = validateTrackerOwnerName(ownerNameInput);
     if (!check.valid) {
-      setOwnerErr(check.error ?? 'Invalid Tracker Owner name.');
+      setOwnerErr(check.error ?? 'Invalid display name.');
       return;
     }
     try {
       await updateTrackerOwnerName(check.trimmed);
-      setOwnerMsg('Tracker Owner name updated and synced.');
+      setOwnerMsg('Display name updated.');
     } catch (err) {
-      setOwnerErr(err instanceof Error ? err.message : 'Unable to update Tracker Owner name.');
-    }
-  };
-
-  const handleChangeUsername = async (e: FormEvent) => {
-    e.preventDefault();
-    setUsernameErr(null);
-    setUsernameMsg(null);
-    const check = validateUsername(newUsername);
-    if (!check.valid) {
-      setUsernameErr(check.error ?? 'Invalid username.');
-      return;
-    }
-    if (!usernamePassword) {
-      setUsernameErr('Enter your current password to verify ownership.');
-      return;
-    }
-    try {
-      const updated = await changeUsername(check.trimmed, usernamePassword);
-      setNewUsername('');
-      setUsernamePassword('');
-      setUsernameMsg(`Login username changed to @${updated.username}. Your Account ID and records are unchanged.`);
-    } catch (err) {
-      setUsernameErr(err instanceof Error ? err.message : 'Unable to change username.');
-    }
-  };
-
-  const handleChangePassword = async (e: FormEvent) => {
-    e.preventDefault();
-    setPasswordErr(null);
-    setPasswordMsg(null);
-    if (!currentPassword) {
-      setPasswordErr('Current password is required.');
-      return;
-    }
-    const pwCheck = validatePassword(newPassword);
-    if (!pwCheck.valid) {
-      setPasswordErr(pwCheck.error ?? 'Invalid new password.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setPasswordErr('New passwords do not match.');
-      return;
-    }
-    try {
-      const res = await changePassword(currentPassword, newPassword, signOutThisDevice);
-      if (!res.signedOutCurrent) {
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmNewPassword('');
-        setPasswordMsg('Password updated. All other device sessions have been signed out immediately.');
-      }
-    } catch (err) {
-      setPasswordErr(err instanceof Error ? err.message : 'Unable to change password.');
-    }
-  };
-
-  const handleRevokeOthers = async () => {
-    setPasswordErr(null);
-    setPasswordMsg(null);
-    try {
-      const count = await revokeOtherSessions();
-      setPasswordMsg(
-        count > 0
-          ? `Signed out ${count} other active ${count === 1 ? 'session' : 'sessions'}.`
-          : 'No other active sessions were signed in.'
-      );
-    } catch (err) {
-      setPasswordErr(err instanceof Error ? err.message : 'Failed to revoke other sessions.');
+      setOwnerErr(err instanceof Error ? err.message : 'Unable to update display name.');
     }
   };
 
@@ -273,20 +190,30 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
       <PWAInstallControl variant="card" />
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <UserCog className="w-4 h-4 text-[#00A651]" />
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-            Tracker Owner Profile
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <UserCog className="w-4 h-4 text-[#00A651]" />
+            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+              Your Profile
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          >
+            <ArrowLeftRight className="w-3.5 h-3.5" />
+            <span>Return to Landing Page</span>
+          </button>
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Your Tracker Owner display name is synced across devices and kept separate from your login username.
+          Update the display name shown across your KwartaKo dashboard.
         </p>
 
         <form onSubmit={handleSaveOwnerName} className="flex flex-wrap items-end gap-3">
           <div className="w-72 max-w-full">
             <label htmlFor="owner-name-input" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              Tracker Owner Name
+              Display Name
             </label>
             <input
               id="owner-name-input"
@@ -302,147 +229,12 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
             type="submit"
             className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold"
           >
-            Save Owner Name
+            Save Name
           </button>
         </form>
 
-        <div className="text-xs text-slate-500 dark:text-slate-400 font-mono-num">
-          Immutable Account ID: <span className="text-slate-700 dark:text-slate-200">{user?.id}</span> · Login Username:{' '}
-          <span className="text-slate-700 dark:text-slate-200">@{user?.username}</span>
-        </div>
         {ownerErr && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{ownerErr}</p>}
         {ownerMsg && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{ownerMsg}</p>}
-      </section>
-
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-              Change Login Username
-            </h2>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Changing your username keeps your immutable account ID and all financial records intact. Your old username immediately stops authenticating this account.
-          </p>
-          <form onSubmit={handleChangeUsername} className="space-y-3">
-            <div>
-              <label htmlFor="new-username" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                New Username
-              </label>
-              <input
-                id="new-username"
-                type="text"
-                required
-                value={newUsername}
-                onChange={(e) => setNewUsername(e.target.value)}
-                placeholder="3–24 chars (letters, numbers, _, ., -)"
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="username-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Current Password (required)
-              </label>
-              <input
-                id="username-pw"
-                type="password"
-                required
-                value={usernamePassword}
-                onChange={(e) => setUsernamePassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-            </div>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold"
-            >
-              Update Username
-            </button>
-          </form>
-          {usernameErr && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{usernameErr}</p>}
-          {usernameMsg && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{usernameMsg}</p>}
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-            <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-              Change Password &amp; Active Sessions
-            </h2>
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Updating your password immediately revokes all other active sessions on other browsers and devices. No-email policy: password reset via email or OTP is intentionally unavailable.
-          </p>
-          <form onSubmit={handleChangePassword} className="space-y-3">
-            <div>
-              <label htmlFor="cur-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Current Password
-              </label>
-              <input
-                id="cur-pw"
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="new-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  New Password
-                </label>
-                <input
-                  id="new-pw"
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                />
-              </div>
-              <div>
-                <label htmlFor="conf-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Confirm New Password
-                </label>
-                <input
-                  id="conf-pw"
-                  type="password"
-                  required
-                  value={confirmNewPassword}
-                  onChange={(e) => setConfirmNewPassword(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                />
-              </div>
-            </div>
-            <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={signOutThisDevice}
-                onChange={(e) => setSignOutThisDevice(e.target.checked)}
-              />
-              <span>Also sign out this browser after changing password</span>
-            </label>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold"
-              >
-                Change Password
-              </button>
-              <button
-                type="button"
-                onClick={handleRevokeOthers}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
-              >
-                Sign Out Other Devices
-              </button>
-            </div>
-          </form>
-          {passwordErr && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{passwordErr}</p>}
-          {passwordMsg && <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400">{passwordMsg}</p>}
-        </div>
       </section>
 
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">

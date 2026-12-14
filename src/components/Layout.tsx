@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   BarChart3,
   Calculator,
@@ -12,7 +13,6 @@ import {
   LayoutDashboard,
   ListOrdered,
   Loader2,
-  LogOut,
   Menu,
   Moon,
   MoreHorizontal,
@@ -251,7 +251,7 @@ export function Layout({
 
       {user && (
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-          <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">Tracker Owner</p>
+          <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">Workspace Profile</p>
           <div className="mt-1 flex items-center gap-2 min-w-0">
             <UserCircle2 className="w-4 h-4 text-[#00A651] shrink-0" />
             <span
@@ -261,9 +261,6 @@ export function Layout({
               {user.trackerOwnerName}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 truncate">
-            @{user.username}
-          </p>
         </div>
       )}
 
@@ -324,8 +321,8 @@ export function Layout({
           disabled={logoutBusy}
           className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-colors whitespace-nowrap"
         >
-          <LogOut className="w-3.5 h-3.5" />
-          <span>{logoutBusy ? 'Signing out...' : 'Sign Out'}</span>
+          <ArrowLeftRight className="w-3.5 h-3.5" />
+          <span>{logoutBusy ? 'Returning...' : 'Switch Name / Landing'}</span>
         </button>
       </div>
     </div>
@@ -489,7 +486,7 @@ export function Layout({
                     orders)
                   </p>
                   <p className="opacity-90 mt-0.5">
-                    Review and confirm whether these local records belong to @{user?.username} before importing.
+                    Review and confirm whether these local records belong to {user?.trackerOwnerName} before importing.
                   </p>
                 </div>
                 <button
@@ -605,8 +602,8 @@ export function Layout({
                 disabled={logoutBusy}
                 className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
               >
-                <LogOut className="w-4 h-4" />
-                <span>{logoutBusy ? 'Signing out...' : 'Sign Out'}</span>
+                <ArrowLeftRight className="w-4 h-4" />
+                <span>{logoutBusy ? 'Returning...' : 'Switch Name / Landing'}</span>
               </button>
             </div>
           </div>
@@ -618,7 +615,7 @@ export function Layout({
       <ConfirmModal
         isOpen={logoutGuardOpen}
         title="Unsynchronized Changes Pending"
-        message={`You have ${pendingCount} offline queued ${pendingCount === 1 ? 'change' : 'changes'}${conflicts.length > 0 ? ` and ${conflicts.length} unresolved conflict(s)` : ''} for @${user?.username ?? 'this account'}. What would you like to do before signing out?`}
+        message={`You have ${pendingCount} offline queued ${pendingCount === 1 ? 'change' : 'changes'}${conflicts.length > 0 ? ` and ${conflicts.length} unresolved conflict(s)` : ''} for ${user?.trackerOwnerName ?? 'this workspace'}. What would you like to do before returning to the landing page?`}
         onClose={() => setLogoutGuardOpen(false)}
         actions={[
           {
@@ -627,7 +624,7 @@ export function Layout({
             onClick: () => setLogoutGuardOpen(false),
           },
           {
-            label: 'Retry Sync & Sign Out',
+            label: 'Retry Sync & Return',
             variant: 'primary',
             onClick: async () => {
               const ok = await retryPendingSync();
@@ -638,7 +635,7 @@ export function Layout({
             },
           },
           {
-            label: 'Keep Pending for This Account & Sign Out',
+            label: 'Keep Pending & Return',
             variant: 'secondary',
             onClick: async () => {
               setLogoutGuardOpen(false);
@@ -646,7 +643,7 @@ export function Layout({
             },
           },
           {
-            label: 'Discard Pending & Sign Out',
+            label: 'Discard Pending & Return',
             variant: 'danger',
             onClick: async () => {
               await discardPendingSyncAndReload();

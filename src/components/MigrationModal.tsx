@@ -148,11 +148,10 @@ export function MigrationModal({ isOpen, sourceBundle, onClose }: MigrationModal
         {step === 'review' && (
           <div className="mt-5 space-y-5">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 bg-slate-50 dark:bg-slate-950 space-y-2 text-xs">
-              <p className="font-semibold text-slate-900 dark:text-white">Destination Account</p>
+              <p className="font-semibold text-slate-900 dark:text-white">Destination Workspace</p>
               <p className="text-slate-600 dark:text-slate-300">
-                Username: <strong>@{user.username}</strong> · Tracker Owner: <strong>{user.trackerOwnerName}</strong>
+                Profile Name: <strong>{user.trackerOwnerName}</strong>
               </p>
-              <p className="font-mono-num text-slate-500 dark:text-slate-400">Account ID: {user.id}</p>
               {cloudCounts && (
                 <p className="text-slate-700 dark:text-slate-200 pt-1">
                   {totalCloudExisting === 0
@@ -256,7 +255,7 @@ export function MigrationModal({ isOpen, sourceBundle, onClose }: MigrationModal
                 className="mt-0.5"
               />
               <span>
-                I confirm these local records belong to <strong>@{user.username}</strong>. A recoverable backup copy will be preserved locally before uploading, and original browser data will not be automatically deleted.
+                I confirm these local records belong to <strong>{user.trackerOwnerName}</strong>. A recoverable backup copy will be preserved locally before uploading, and original browser data will not be automatically deleted.
               </span>
             </label>
 

@@ -10,6 +10,7 @@ interface AuthContextValue {
   sessionId: string | null;
   sessionNotice: string | null;
   clearSessionNotice: () => void;
+  enterWithName: (name: string) => Promise<UserProfile>;
   login: (username: string, password: string) => Promise<UserProfile>;
   register: (username: string, password: string, trackerOwnerName?: string) => Promise<UserProfile>;
   logout: () => Promise<void>;
@@ -63,6 +64,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSessionNotice = useCallback(() => setSessionNotice(null), []);
 
+  const enterWithName = useCallback(async (name: string) => {
+    const res = await api.enterWithName(name);
+    setSessionNotice(null);
+    setUser(res.user);
+    setSessionId(res.sessionId);
+    setStatus('authenticated');
+    return res.user;
+  }, []);
+
   const login = useCallback(async (username: string, password: string) => {
     const res = await api.login({ username, password });
     setSessionNotice(null);
@@ -85,7 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await api.logout();
     } catch {
-      // Even if offline, clear local auth session state immediately
+      // Even if offline, clear local workspace session state immediately
     }
     setUser(null);
     setSessionId(null);
@@ -109,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (currentPassword: string, newPassword: string, revokeAllSessions = false) => {
       const res = await api.changePassword({ currentPassword, newPassword, revokeAllSessions });
       if (res.signedOutCurrent) {
-        setSessionNotice('Password updated and all sessions signed out. Please sign in with your new password.');
+        setSessionNotice('Your workspace session was reset. Enter your name to continue.');
         setUser(null);
         setSessionId(null);
         setStatus('unauthenticated');
@@ -143,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionId,
       sessionNotice,
       clearSessionNotice,
+      enterWithName,
       login,
       register,
       logout,
@@ -159,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionId,
       sessionNotice,
       clearSessionNotice,
+      enterWithName,
       login,
       register,
       logout,

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { AccountsAndFinancingView } from './components/AccountsAndFinancingView';
-import { AuthGate } from './components/AuthGate';
 import { CalendarView } from './components/CalendarView';
 import { ConflictModal } from './components/ConflictModal';
 import { DashboardView } from './components/DashboardView';
@@ -8,6 +7,7 @@ import { DeliveriesView } from './components/DeliveriesView';
 import { FloatingCalculator } from './components/FloatingCalculator';
 import { FutureExpensesView } from './components/FutureExpensesView';
 import { ExpensesView, IncomeView } from './components/IncomeAndExpensesViews';
+import { LandingPage } from './components/LandingPage';
 import { Layout, type NavSection } from './components/Layout';
 import { MigrationModal } from './components/MigrationModal';
 import { QuickAddModal } from './components/QuickAddModal';
@@ -35,14 +35,14 @@ function KwartaKoShell() {
     return (
       <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="text-sm text-slate-600 dark:text-slate-300" aria-busy="true">
-          Checking session...
+          Loading KwartaKo...
         </div>
       </div>
     );
   }
 
   if (status === 'unauthenticated') {
-    return <AuthGate />;
+    return <LandingPage />;
   }
 
   const openQuickAdd = (initialType: TransactionType = 'expense', initialDate?: string) => {

@@ -279,6 +279,86 @@ export function registerAuthRoutes(
     res.json({ authenticated: true, user: resolved.user, sessionId: resolved.sessionId });
   });
 
+  app.post('/api/auth/enter', (req, res) => {
+    const ip = getClientIp(req);
+    const retryAfter = checkRateLimit(`enter:${ip}`, 40, 5 * 60 * 1000);
+    if (retryAfter !== null) {
+      res.setHeader('Retry-After', String(retryAfter));
+      res.status(429).json({
+        error: `Too many workspace requests. Please try again in ${retryAfter} seconds.`,
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown> | undefined;
+    const rawName = typeof body?.name === 'string' ? body.name : body?.trackerOwnerName;
+    const ownerCheck = validateTrackerOwnerName(rawName);
+    if (!ownerCheck.valid) {
+      res.status(400).json({ error: ownerCheck.error ?? 'Enter your name to continue.', code: 'INVALID_NAME' });
+      return;
+    }
+
+    const db = getDb();
+    const userId = `usr_${crypto.randomUUID()}`;
+    const workspaceSlug = `ws_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    const now = new Date().toISOString();
+    const rawToken = generateSessionToken();
+    const tokenHash = hashSessionToken(rawToken);
+    const sessionId = `ses_${crypto.randomUUID()}`;
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
+    const unmatchableSecret = `!passwordless_${crypto.randomBytes(24).toString('hex')}`;
+
+    try {
+      runInImmediateTx(db, () => {
+        db.prepare(`
+          INSERT INTO users (id, username_normalized, username_display, tracker_owner_name, password_hash, token_version, sync_seq, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, 1, 0, ?, ?)
+        `).run(
+          userId,
+          workspaceSlug,
+          ownerCheck.trimmed,
+          ownerCheck.trimmed,
+          unmatchableSecret,
+          now,
+          now
+        );
+
+        seedUserDefaults(db, userId, now);
+
+        db.prepare(`
+          INSERT INTO sessions (id, user_id, token_hash, token_version, user_agent, created_at, last_seen_at, expires_at, revoked_at)
+          VALUES (?, ?, ?, 1, ?, ?, ?, ?, NULL)
+        `).run(
+          sessionId,
+          userId,
+          tokenHash,
+          typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+          now,
+          now,
+          expiresAt
+        );
+      });
+    } catch {
+      res.status(500).json({ error: 'Unable to open your dashboard right now. Please try again.', code: 'ENTER_FAILED' });
+      return;
+    }
+
+    setSessionCookie(req, res, rawToken);
+    res.status(201).json({
+      user: {
+        id: userId,
+        username: ownerCheck.trimmed,
+        usernameNormalized: workspaceSlug,
+        trackerOwnerName: ownerCheck.trimmed,
+        createdAt: now,
+        updatedAt: now,
+      } satisfies UserProfile,
+      sessionId,
+      token: rawToken,
+    });
+  });
+
   app.post('/api/auth/register', async (req, res) => {
     const ip = getClientIp(req);
     const retryAfter = checkRateLimit(`reg:${ip}`, 25, 5 * 60 * 1000);

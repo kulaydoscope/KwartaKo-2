@@ -81,6 +81,13 @@ export const api = {
     );
   },
 
+  enterWithName(name: string) {
+    return request<{ user: UserProfile; sessionId: string }>('/api/auth/enter', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
   register(payload: { username: string; password: string; trackerOwnerName?: string }) {
     return request<{ user: UserProfile; sessionId: string }>('/api/auth/register', {
       method: 'POST',
