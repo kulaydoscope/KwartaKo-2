@@ -1,3 +1,9 @@
+import {
+  buildDefaultAccounts,
+  buildDefaultCategories,
+  buildDefaultLiabilities,
+  buildDefaultPlatforms,
+} from '../lib/financeMath';
 import type {
   AmbiguousMatch,
   ConflictRecordItem,
@@ -73,74 +79,399 @@ async function request<T>(
   return data as T;
 }
 
+/**
+ * Checks whether an error is caused by a static hosting platform (e.g. Cloudflare Pages, S3,
+ * GitHub Pages) that has no Express backend running, returning 405 Method Not Allowed or 404.
+ */
+function isStaticHostingError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 405 || err.status === 404);
+}
+
+const CLIENT_SESSION_KEY = 'kwartako_client_session';
+const CLIENT_LEDGER_KEY = 'kwartako_client_ledger';
+
+function getClientSession(): { user: UserProfile; sessionId: string } | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(CLIENT_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.user?.id) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function saveClientSession(user: UserProfile, sessionId: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CLIENT_SESSION_KEY, JSON.stringify({ user, sessionId }));
+  } catch {
+    // ignore
+  }
+}
+
+function clearClientSession(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(CLIENT_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function buildDefaultClientLedger(user: UserProfile): LedgerSnapshot {
+  const now = new Date().toISOString();
+  return {
+    user,
+    transactions: [],
+    futureExpenses: [],
+    deliveries: [],
+    categories: buildDefaultCategories(),
+    accounts: buildDefaultAccounts(now),
+    liabilities: buildDefaultLiabilities(now),
+    transfers: [],
+    adjustments: [],
+    repayments: [],
+    platforms: buildDefaultPlatforms(now),
+    preferences: {
+      theme: 'light',
+      monthlyBudgetCentavos: null,
+      version: 1,
+      updatedAt: now,
+    },
+    serverSeq: 1,
+  };
+}
+
+function loadClientLedger(user?: UserProfile | null): LedgerSnapshot {
+  const session = getClientSession();
+  const effectiveUser = user || session?.user || {
+    id: 'usr_local_default',
+    username: 'KwartaKo User',
+    usernameNormalized: 'kwartako user',
+    trackerOwnerName: 'KwartaKo User',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (typeof localStorage === 'undefined') {
+    return buildDefaultClientLedger(effectiveUser);
+  }
+
+  try {
+    const raw = localStorage.getItem(CLIENT_LEDGER_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as LedgerSnapshot;
+      if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.categories)) {
+        return {
+          ...parsed,
+          user: effectiveUser,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  const initial = buildDefaultClientLedger(effectiveUser);
+  try {
+    localStorage.setItem(CLIENT_LEDGER_KEY, JSON.stringify(initial));
+  } catch {
+    // ignore
+  }
+  return initial;
+}
+
+function saveClientLedger(ledger: LedgerSnapshot): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(CLIENT_LEDGER_KEY, JSON.stringify(ledger));
+  } catch {
+    // ignore
+  }
+}
+
+function applyClientMutation(payload: {
+  opId: string;
+  clientId: string;
+  operations: Array<{
+    kind: PendingSyncOperation['kind'];
+    action: PendingSyncOperation['action'];
+    recordId: string;
+    payload: unknown;
+    expectedVersion?: number;
+  }>;
+}): { ok: boolean; seq: number; results: unknown[] } {
+  const ledger = loadClientLedger();
+  const now = new Date().toISOString();
+
+  for (const op of payload.operations) {
+    if (op.kind === 'preferences') {
+      if (op.payload && typeof op.payload === 'object') {
+        ledger.preferences = {
+          ...ledger.preferences,
+          ...(op.payload as Record<string, unknown>),
+          updatedAt: now,
+        };
+      }
+      continue;
+    }
+
+    let listKey: keyof Omit<LedgerSnapshot, 'user' | 'preferences' | 'serverSeq'> | null = null;
+    switch (op.kind) {
+      case 'transaction':
+        listKey = 'transactions';
+        break;
+      case 'futureExpense':
+        listKey = 'futureExpenses';
+        break;
+      case 'delivery':
+        listKey = 'deliveries';
+        break;
+      case 'category':
+        listKey = 'categories';
+        break;
+      case 'account':
+        listKey = 'accounts';
+        break;
+      case 'liability':
+        listKey = 'liabilities';
+        break;
+      case 'transfer':
+        listKey = 'transfers';
+        break;
+      case 'adjustment':
+        listKey = 'adjustments';
+        break;
+      case 'repayment':
+        listKey = 'repayments';
+        break;
+      case 'platform':
+        listKey = 'platforms';
+        break;
+    }
+
+    if (!listKey) continue;
+
+    if (op.action === 'delete') {
+      (ledger[listKey] as Array<{ id: string }>) = (
+        ledger[listKey] as Array<{ id: string }>
+      ).filter((item) => item.id !== op.recordId);
+    } else if (op.action === 'upsert' && op.payload && typeof op.payload === 'object') {
+      const list = ledger[listKey] as Array<{ id: string; version?: number; updatedAt?: string }>;
+      const idx = list.findIndex((item) => item.id === op.recordId);
+      const record = { ...(op.payload as Record<string, unknown>), id: op.recordId, updatedAt: now };
+      if (idx >= 0) {
+        list[idx] = record as typeof list[0];
+      } else {
+        list.push(record as typeof list[0]);
+      }
+    }
+  }
+
+  ledger.serverSeq = (ledger.serverSeq || 1) + 1;
+  saveClientLedger(ledger);
+  return { ok: true, seq: ledger.serverSeq, results: [] };
+}
+
 export const api = {
-  getSession(signal?: AbortSignal) {
-    return request<{ authenticated: boolean; user: UserProfile | null; sessionId?: string }>(
-      '/api/auth/session',
-      { method: 'GET', signal }
-    );
+  async getSession(signal?: AbortSignal) {
+    try {
+      return await request<{ authenticated: boolean; user: UserProfile | null; sessionId?: string }>(
+        '/api/auth/session',
+        { method: 'GET', signal }
+      );
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const session = getClientSession();
+        if (session?.user) {
+          return { authenticated: true, user: session.user, sessionId: session.sessionId };
+        }
+        return { authenticated: false, user: null };
+      }
+      throw err;
+    }
   },
 
-  enterWithName(name: string) {
-    return request<{ user: UserProfile; sessionId: string }>('/api/auth/enter', {
-      method: 'POST',
-      body: JSON.stringify({ name }),
-    });
+  async enterWithName(name: string) {
+    try {
+      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/enter', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const now = new Date().toISOString();
+        const trimmed = name.trim() || 'KwartaKo User';
+        const user: UserProfile = {
+          id: `usr_local_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          username: trimmed,
+          usernameNormalized: trimmed.toLowerCase(),
+          trackerOwnerName: trimmed,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const sessionId = `ses_local_${Date.now()}`;
+        saveClientSession(user, sessionId);
+        loadClientLedger(user);
+        return { user, sessionId };
+      }
+      throw err;
+    }
   },
 
-  register(payload: { username: string; password: string; trackerOwnerName?: string }) {
-    return request<{ user: UserProfile; sessionId: string }>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  login(payload: { username: string; password: string }) {
-    return request<{ user: UserProfile; sessionId: string }>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  logout() {
-    return request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
-  },
-
-  changeUsername(payload: { newUsername: string; currentPassword: string }) {
-    return request<{ user: UserProfile }>('/api/account/change-username', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  changePassword(payload: { currentPassword: string; newPassword: string; revokeAllSessions?: boolean }) {
-    return request<{ ok: boolean; signedOutCurrent: boolean; sessionId?: string }>(
-      '/api/account/change-password',
-      {
+  async register(payload: { username: string; password: string; trackerOwnerName?: string }) {
+    try {
+      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const now = new Date().toISOString();
+        const display = payload.trackerOwnerName?.trim() || payload.username.trim();
+        const user: UserProfile = {
+          id: `usr_local_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          username: payload.username.trim(),
+          usernameNormalized: payload.username.trim().toLowerCase(),
+          trackerOwnerName: display,
+          createdAt: now,
+          updatedAt: now,
+        };
+        const sessionId = `ses_local_${Date.now()}`;
+        saveClientSession(user, sessionId);
+        loadClientLedger(user);
+        return { user, sessionId };
       }
-    );
+      throw err;
+    }
   },
 
-  revokeOtherSessions() {
-    return request<{ ok: boolean; revokedCount: number }>('/api/account/revoke-other-sessions', {
-      method: 'POST',
-    });
+  async login(payload: { username: string; password: string }) {
+    try {
+      return await request<{ user: UserProfile; sessionId: string }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const session = getClientSession();
+        if (session && session.user.usernameNormalized === payload.username.trim().toLowerCase()) {
+          return session;
+        }
+        const now = new Date().toISOString();
+        const user: UserProfile = {
+          id: `usr_local_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+          username: payload.username.trim(),
+          usernameNormalized: payload.username.trim().toLowerCase(),
+          trackerOwnerName: payload.username.trim(),
+          createdAt: now,
+          updatedAt: now,
+        };
+        const sessionId = `ses_local_${Date.now()}`;
+        saveClientSession(user, sessionId);
+        loadClientLedger(user);
+        return { user, sessionId };
+      }
+      throw err;
+    }
   },
 
-  updateProfile(payload: { trackerOwnerName: string }) {
-    return request<{ user: UserProfile }>('/api/account/profile', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  async logout() {
+    clearClientSession();
+    try {
+      return await request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        return { ok: true };
+      }
+      throw err;
+    }
   },
 
-  getLedger(signal?: AbortSignal) {
-    return request<LedgerSnapshot>('/api/ledger', { method: 'GET', signal });
+  async changeUsername(payload: { newUsername: string; currentPassword: string }) {
+    try {
+      return await request<{ user: UserProfile }>('/api/account/change-username', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const session = getClientSession();
+        if (session) {
+          session.user.username = payload.newUsername.trim();
+          session.user.usernameNormalized = payload.newUsername.trim().toLowerCase();
+          saveClientSession(session.user, session.sessionId);
+          return { user: session.user };
+        }
+      }
+      throw err;
+    }
   },
 
-  mutateSync(
+  async changePassword(payload: { currentPassword: string; newPassword: string; revokeAllSessions?: boolean }) {
+    try {
+      return await request<{ ok: boolean; signedOutCurrent: boolean; sessionId?: string }>(
+        '/api/account/change-password',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        return { ok: true, signedOutCurrent: false };
+      }
+      throw err;
+    }
+  },
+
+  async revokeOtherSessions() {
+    try {
+      return await request<{ ok: boolean; revokedCount: number }>('/api/account/revoke-other-sessions', {
+        method: 'POST',
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        return { ok: true, revokedCount: 0 };
+      }
+      throw err;
+    }
+  },
+
+  async updateProfile(payload: { trackerOwnerName: string }) {
+    try {
+      return await request<{ user: UserProfile }>('/api/account/profile', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        const session = getClientSession();
+        if (session) {
+          session.user.trackerOwnerName = payload.trackerOwnerName.trim();
+          saveClientSession(session.user, session.sessionId);
+          return { user: session.user };
+        }
+      }
+      throw err;
+    }
+  },
+
+  async getLedger(signal?: AbortSignal) {
+    try {
+      return await request<LedgerSnapshot>('/api/ledger', { method: 'GET', signal });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        return loadClientLedger();
+      }
+      throw err;
+    }
+  },
+
+  async mutateSync(
     payload: {
       opId: string;
       clientId: string;
@@ -154,11 +485,18 @@ export const api = {
     },
     signal?: AbortSignal
   ) {
-    return request<{ ok: boolean; seq: number; results: unknown[] }>('/api/sync/mutate', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      signal,
-    });
+    try {
+      return await request<{ ok: boolean; seq: number; results: unknown[] }>('/api/sync/mutate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (err) {
+      if (isStaticHostingError(err)) {
+        return applyClientMutation(payload);
+      }
+      throw err;
+    }
   },
 
   analyzeMigration(bundle: LegacyLocalBundle) {
