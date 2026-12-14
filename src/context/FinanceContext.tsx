@@ -674,34 +674,47 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setSyncError(err instanceof Error ? err.message : 'Failed to load cloud records.');
       });
 
-    const es = new EventSource('/api/sync/stream', { withCredentials: true });
-    sseRef.current = es;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/sync/stream', { withCredentials: true });
+      sseRef.current = es;
 
-    es.addEventListener('ledger:changed', (event) => {
-      if (sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
-      try {
-        const data = JSON.parse((event as MessageEvent).data) as { sourceClientId?: string | null };
-        if (data.sourceClientId && data.sourceClientId === clientIdRef.current) {
-          return;
+      es.addEventListener('ledger:changed', (event) => {
+        if (sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
+        try {
+          const data = JSON.parse((event as MessageEvent).data) as { sourceClientId?: string | null };
+          if (data.sourceClientId && data.sourceClientId === clientIdRef.current) {
+            return;
+          }
+        } catch {
+          // ignore parse error and reload
         }
-      } catch {
-        // ignore parse error and reload
-      }
-      reloadFromCloud();
-    });
+        reloadFromCloud();
+      });
 
-    es.addEventListener('session:revoked', (event) => {
-      if (sessionGenerationRef.current !== gen) return;
-      let reason = 'Your session was signed out.';
-      try {
-        const data = JSON.parse((event as MessageEvent).data) as { reason?: string };
-        if (data.reason) reason = data.reason;
-      } catch {
-        // ignore
-      }
-      es.close();
-      forceDropSession(reason);
-    });
+      es.addEventListener('session:revoked', (event) => {
+        if (sessionGenerationRef.current !== gen) return;
+        let reason = 'Your session was signed out.';
+        try {
+          const data = JSON.parse((event as MessageEvent).data) as { reason?: string };
+          if (data.reason) reason = data.reason;
+        } catch {
+          // ignore
+        }
+        es?.close();
+        forceDropSession(reason);
+      });
+
+      es.onerror = () => {
+        // SSE is strictly optional in production; safely close failing or unsupported streams
+        if (es) {
+          es.close();
+          if (sseRef.current === es) sseRef.current = null;
+        }
+      };
+    } catch {
+      // Ignore EventSource instantiation errors (e.g. restrictive proxies or unsupported environments)
+    }
 
     const handleOnline = () => {
       if (sessionGenerationRef.current === gen && activeUserIdRef.current === activeUserId) {
@@ -720,7 +733,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
       controller.abort();
-      es.close();
+      if (es) {
+        es.close();
+      }
       if (sseRef.current === es) sseRef.current = null;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
