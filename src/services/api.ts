@@ -38,9 +38,9 @@ let memorySessionToken: string | null = null;
 
 function getStoredSessionToken(): string | null {
   if (memorySessionToken) return memorySessionToken;
-  if (typeof sessionStorage === 'undefined') return null;
+  if (typeof localStorage === 'undefined') return null;
   try {
-    const token = sessionStorage.getItem(SESSION_TOKEN_KEY);
+    const token = localStorage.getItem(SESSION_TOKEN_KEY) || sessionStorage.getItem(SESSION_TOKEN_KEY);
     if (token) {
       memorySessionToken = token;
       return token;
@@ -54,8 +54,9 @@ function getStoredSessionToken(): string | null {
 function setStoredSessionToken(token?: string | null): void {
   if (!token) return;
   memorySessionToken = token;
-  if (typeof sessionStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return;
   try {
+    localStorage.setItem(SESSION_TOKEN_KEY, token);
     sessionStorage.setItem(SESSION_TOKEN_KEY, token);
   } catch {
     // ignore storage errors
@@ -64,8 +65,9 @@ function setStoredSessionToken(token?: string | null): void {
 
 function clearStoredSessionToken(): void {
   memorySessionToken = null;
-  if (typeof sessionStorage === 'undefined') return;
+  if (typeof localStorage === 'undefined') return;
   try {
+    localStorage.removeItem(SESSION_TOKEN_KEY);
     sessionStorage.removeItem(SESSION_TOKEN_KEY);
   } catch {
     // ignore storage errors
