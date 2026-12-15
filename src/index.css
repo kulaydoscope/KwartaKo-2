@@ -6,24 +6,24 @@
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Bone / Charcoal design palette */
-  --color-bone-bg: #F3F0E8;
-  --color-bone-secondary: #ECE8DE;
-  --color-bone-card: #FAF8F2;
-  --color-bone-elevated: #E9E4D9;
-  --color-bone-text: #343A35;
-  --color-bone-muted: #85877F;
-  --color-bone-border: #E0DBD0;
-  --color-bone-accent: #858B7A;
+  /* iOS Tahoe inspired palette */
+  --color-bone-bg: #F5F3EC;
+  --color-bone-secondary: #EFECE3;
+  --color-bone-card: #FFFFFF;
+  --color-bone-elevated: #FAF8F2;
+  --color-bone-text: #1D211E;
+  --color-bone-muted: #737871;
+  --color-bone-border: #E3DFD5;
+  --color-bone-accent: #6C7462;
 
-  --color-charcoal-bg: #202321;
-  --color-charcoal-secondary: #252A27;
-  --color-charcoal-card: #292E2A;
-  --color-charcoal-elevated: #343A35;
-  --color-charcoal-text: #E9E6DC;
-  --color-charcoal-muted: #AAAFA5;
-  --color-charcoal-border: #3A403B;
-  --color-charcoal-accent: #A6AD98;
+  --color-charcoal-bg: #181B19;
+  --color-charcoal-secondary: #1F2321;
+  --color-charcoal-card: #252A27;
+  --color-charcoal-elevated: #2C312E;
+  --color-charcoal-text: #EFECE3;
+  --color-charcoal-muted: #9BA098;
+  --color-charcoal-border: #333935;
+  --color-charcoal-accent: #949B88;
 
   --color-accent-expense: #C86D56;
   --color-accent-income: #6B8E70;
@@ -32,33 +32,33 @@
 
 @layer base {
   :root {
-    --app-bg: #F3F0E8;
-    --app-secondary: #ECE8DE;
-    --app-card: #FAF8F2;
-    --app-elevated: #E9E4D9;
-    --app-text: #343A35;
-    --app-muted: #85877F;
-    --app-border: #E0DBD0;
-    --app-accent: #858B7A;
+    --app-bg: #F5F3EC;
+    --app-secondary: #EFECE3;
+    --app-card: #FFFFFF;
+    --app-elevated: #FAF8F2;
+    --app-text: #1D211E;
+    --app-muted: #737871;
+    --app-border: #E3DFD5;
+    --app-accent: #6C7462;
   }
 
   html.dark,
   html.black {
-    --app-bg: #202321;
-    --app-secondary: #252A27;
-    --app-card: #292E2A;
-    --app-elevated: #343A35;
-    --app-text: #E9E6DC;
-    --app-muted: #AAAFA5;
-    --app-border: #3A403B;
-    --app-accent: #A6AD98;
+    --app-bg: #181B19;
+    --app-secondary: #1F2321;
+    --app-card: #252A27;
+    --app-elevated: #2C312E;
+    --app-text: #EFECE3;
+    --app-muted: #9BA098;
+    --app-border: #333935;
+    --app-accent: #949B88;
   }
 
   html.black {
-    --app-bg: #151816;
-    --app-secondary: #1B1E1C;
-    --app-card: #212522;
-    --app-elevated: #282C29;
+    --app-bg: #0D0F0E;
+    --app-secondary: #121514;
+    --app-card: #181B19;
+    --app-elevated: #1F2321;
   }
 
   html,
@@ -94,36 +94,37 @@ html.black {
   color-scheme: dark;
 }
 
-/* Tactile floating button system */
+/* Tactile floating button system (iOS Tahoe inspired) */
 .btn-tactile-primary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   font-weight: 600;
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   padding: 0.625rem 1.125rem;
   min-height: 42px;
-  background-color: #343A35;
+  background: linear-gradient(180deg, #2D322E 0%, #1D211E 100%);
   color: #FAF8F2;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  box-shadow: 0 1px 3px rgba(29, 33, 30, 0.12), 0 4px 12px rgba(29, 33, 30, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
 }
 .btn-tactile-primary:hover:not(:disabled) {
-  background-color: #242925;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), 0 4px 8px rgba(0, 0, 0, 0.06);
+  background: linear-gradient(180deg, #383E39 0%, #252A27 100%);
+  box-shadow: 0 2px 6px rgba(29, 33, 30, 0.18), 0 6px 16px rgba(29, 33, 30, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  transform: translateY(-0.5px);
 }
 .btn-tactile-primary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(0.5px) scale(0.99);
 }
 .dark .btn-tactile-primary {
-  background-color: #E9E6DC;
-  color: #202321;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(180deg, #F5F3EC 0%, #EFECE3 100%);
+  color: #181B19;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 .dark .btn-tactile-primary:hover:not(:disabled) {
-  background-color: #FFFFFF;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAF8F2 100%);
 }
 
 .btn-tactile-secondary {
@@ -132,32 +133,33 @@ html.black {
   justify-content: center;
   gap: 0.5rem;
   font-weight: 500;
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   padding: 0.625rem 1rem;
   min-height: 42px;
-  background-color: #FAF8F2;
-  color: #343A35;
-  border: 1px solid #E0DBD0;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  background: linear-gradient(180deg, #FFFFFF 0%, #FAF8F2 100%);
+  color: #1D211E;
+  border: 1px solid #E3DFD5;
+  box-shadow: 0 1px 2px rgba(29, 33, 30, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
 }
 .btn-tactile-secondary:hover:not(:disabled) {
-  background-color: #ECE8DE;
-  border-color: #D4CEBF;
+  background: linear-gradient(180deg, #FAF8F2 0%, #EFECE3 100%);
+  border-color: #D4CFBE;
+  transform: translateY(-0.5px);
 }
 .btn-tactile-secondary:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(0.5px) scale(0.99);
 }
 .dark .btn-tactile-secondary {
-  background-color: #292E2A;
-  color: #E9E6DC;
-  border-color: #3A403B;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  background: linear-gradient(180deg, #2C312E 0%, #252A27 100%);
+  color: #EFECE3;
+  border-color: #333935;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 .dark .btn-tactile-secondary:hover:not(:disabled) {
-  background-color: #343A35;
-  border-color: #4A524B;
+  background: linear-gradient(180deg, #333935 0%, #2C312E 100%);
+  border-color: #424943;
 }
 
 .btn-tactile-ghost {
@@ -166,24 +168,24 @@ html.black {
   justify-content: center;
   gap: 0.5rem;
   font-weight: 500;
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   padding: 0.5rem 0.875rem;
   min-height: 40px;
   background-color: transparent;
-  color: #85877F;
-  transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  color: #737871;
+  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
   cursor: pointer;
 }
 .btn-tactile-ghost:hover:not(:disabled) {
-  background-color: #ECE8DE;
-  color: #343A35;
+  background-color: #EFECE3;
+  color: #1D211E;
 }
 .dark .btn-tactile-ghost {
-  color: #AAAFA5;
+  color: #9BA098;
 }
 .dark .btn-tactile-ghost:hover:not(:disabled) {
-  background-color: #292E2A;
-  color: #E9E6DC;
+  background-color: #2C312E;
+  color: #EFECE3;
 }
 
 /* Privacy masking */
@@ -193,24 +195,22 @@ html.black {
   transition: filter 0.2s ease-in-out;
 }
 
-/* Tactile floating card */
+/* Tactile floating card (iOS Tahoe inspired) */
 .apple-card {
-  background-color: #FAF8F2;
-  border: 1px solid #E0DBD0;
-  border-radius: 1rem;
-  box-shadow: 0 1px 3px rgba(52, 58, 53, 0.04), 0 1px 2px rgba(52, 58, 53, 0.02);
+  background-color: var(--app-card);
+  border: 1px solid var(--app-border);
+  border-radius: 1.25rem;
+  box-shadow: 0 1px 3px rgba(29, 33, 30, 0.04), 0 4px 16px rgba(29, 33, 30, 0.02);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .apple-card:hover {
-  box-shadow: 0 4px 12px rgba(52, 58, 53, 0.06), 0 1px 3px rgba(52, 58, 53, 0.03);
+  box-shadow: 0 2px 6px rgba(29, 33, 30, 0.06), 0 8px 24px rgba(29, 33, 30, 0.04);
 }
 .dark .apple-card {
-  background-color: #292E2A;
-  border-color: #3A403B;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 4px 16px rgba(0, 0, 0, 0.15);
 }
 .dark .apple-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 @media (prefers-reduced-motion: reduce) {

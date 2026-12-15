@@ -119,6 +119,7 @@ export function Layout({
   const {
     preferences,
     toggleTheme,
+    setTheme,
     todayIso,
     deliveries,
     futureExpenses,
@@ -332,20 +333,18 @@ export function Layout({
       <div className={`py-4 border-t border-[#E0DBD0] dark:border-[#3A403B] space-y-2.5 text-xs ${
         isCollapsed ? 'px-2' : 'px-4'
       }`}>
-        {/* Toggle Collapse Button on Desktop */}
+        {/* Toggle Collapse Button on Desktop (Icon-only compact) */}
         <button
           type="button"
           onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
           title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden lg:flex w-full min-h-[38px] items-center justify-center gap-2 p-2 rounded-xl text-[#85877F] dark:text-[#AAAFA5] hover:bg-[#ECE8DE] dark:hover:bg-[#343A35] transition-colors"
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden lg:flex w-10 h-10 mx-auto items-center justify-center rounded-xl text-[#85877F] dark:text-[#AAAFA5] hover:bg-[#ECE8DE] dark:hover:bg-[#343A35] transition-colors"
         >
           {isCollapsed ? (
-            <PanelLeftOpen className="w-4 h-4" />
+            <PanelLeftOpen className="w-4 h-4 shrink-0" />
           ) : (
-            <>
-              <PanelLeftClose className="w-4 h-4" />
-              <span className="font-medium">Collapse Sidebar</span>
-            </>
+            <PanelLeftClose className="w-4 h-4 shrink-0" />
           )}
         </button>
 
@@ -463,8 +462,12 @@ export function Layout({
             {/* Theme Toggle */}
             <button
               type="button"
-              onClick={() => toggleTheme()}
-              aria-label={preferences.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              onClick={() => {
+                const next = preferences.theme === 'light' ? 'dark' : preferences.theme === 'dark' ? 'black' : 'light';
+                setTheme(next);
+              }}
+              title={`Theme: ${preferences.theme}. Click to switch.`}
+              aria-label="Toggle theme"
               className="btn-tactile-secondary text-xs"
             >
               {preferences.theme === 'light' ? (
@@ -472,10 +475,15 @@ export function Layout({
                   <Sun className="w-4 h-4 text-amber-500" />
                   <span className="hidden md:inline">Light</span>
                 </>
-              ) : (
+              ) : preferences.theme === 'dark' ? (
                 <>
                   <Moon className="w-4 h-4 text-[#A6AD98]" />
                   <span className="hidden md:inline">Dark</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="w-4 h-4 text-emerald-400" />
+                  <span className="hidden md:inline">AMOLED</span>
                 </>
               )}
             </button>
