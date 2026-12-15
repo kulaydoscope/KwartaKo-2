@@ -161,6 +161,25 @@ function validateCustomImageDataUrl(raw: unknown): string | null {
   return trimmed;
 }
 
+function validateAttachmentDataUrl(raw: unknown): string | null {
+  if (raw == null || raw === '') return null;
+  if (typeof raw !== 'string') {
+    throw Object.assign(new Error('Invalid attachment image.'), { statusCode: 400, code: 'VALIDATION_ERROR' });
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (
+    !/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) ||
+    trimmed.length > 3_500_000
+  ) {
+    throw Object.assign(new Error('Attachment must be a valid PNG, JPEG, or WebP image under 2.5 MB.'), {
+      statusCode: 400,
+      code: 'VALIDATION_ERROR',
+    });
+  }
+  return trimmed;
+}
+
 function assertOwnedAccount(db: ReturnType<typeof getDb>, userId: string, accountId: string): Record<string, unknown> {
   const acc = db
     .prepare('SELECT * FROM financial_accounts WHERE user_id = ? AND id = ? AND deleted_at IS NULL')
@@ -550,6 +569,8 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
               paymentMethod = String(liab.name);
             }
 
+            const attachmentDataUrl = validateAttachmentDataUrl(payload.attachmentDataUrl);
+
             if (existing) {
               if (existing.deleted_at != null && expectedVersion !== undefined) {
                 throw Object.assign(new Error('VERSION_CONFLICT'), {
@@ -601,7 +622,7 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
                 UPDATE financial_transactions
                 SET type = ?, tx_subtype = ?, description = ?, amount_centavos = ?, date = ?, category = ?, notes = ?,
                     payment_method = ?, account_id = ?, liability_id = ?,
-                    linked_delivery_id = ?, linked_future_expense_id = ?, deleted_at = NULL,
+                    linked_delivery_id = ?, linked_future_expense_id = ?, attachment_data_url = ?, deleted_at = NULL,
                     version = ?, updated_at = ?
                 WHERE user_id = ? AND id = ?
               `).run(
@@ -617,6 +638,7 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
                 liabilityId,
                 typeof payload.linkedDeliveryId === 'string' ? payload.linkedDeliveryId : null,
                 typeof payload.linkedFutureExpenseId === 'string' ? payload.linkedFutureExpenseId : null,
+                attachmentDataUrl,
                 nextVer,
                 now,
                 auth.user.id,
@@ -641,8 +663,8 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
                 INSERT INTO financial_transactions (
                   id, user_id, type, tx_subtype, description, amount_centavos, date, category, notes,
                   payment_method, account_id, liability_id,
-                  linked_delivery_id, linked_future_expense_id, version, deleted_at, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
+                  linked_delivery_id, linked_future_expense_id, attachment_data_url, version, deleted_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
               `).run(
                 recordId!,
                 auth.user.id,
@@ -658,6 +680,7 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
                 liabilityId,
                 typeof payload.linkedDeliveryId === 'string' ? payload.linkedDeliveryId : null,
                 typeof payload.linkedFutureExpenseId === 'string' ? payload.linkedFutureExpenseId : null,
+                attachmentDataUrl,
                 createdAt,
                 now
               );
@@ -898,6 +921,7 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
             const amountCentavos = Number(payload.amountCentavos);
             const date = typeof payload.date === 'string' ? payload.date : '';
             const notes = typeof payload.notes === 'string' ? payload.notes.slice(0, NOTES_MAX_LENGTH) : '';
+            const attachmentDataUrl = validateAttachmentDataUrl(payload.attachmentDataUrl);
             if (
               !fromAccountId ||
               !toAccountId ||
@@ -944,15 +968,15 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
               const nextVer = Number(existing.version) + 1;
               db.prepare(`
                 UPDATE fund_transfers
-                SET from_account_id = ?, to_account_id = ?, amount_centavos = ?, date = ?, notes = ?, deleted_at = NULL, version = ?, updated_at = ?
+                SET from_account_id = ?, to_account_id = ?, amount_centavos = ?, date = ?, notes = ?, attachment_data_url = ?, deleted_at = NULL, version = ?, updated_at = ?
                 WHERE user_id = ? AND id = ?
-              `).run(fromAccountId, toAccountId, amountCentavos, date, notes, nextVer, now, auth.user.id, recordId!);
+              `).run(fromAccountId, toAccountId, amountCentavos, date, notes, attachmentDataUrl, nextVer, now, auth.user.id, recordId!);
             } else {
               db.prepare(`
                 INSERT INTO fund_transfers (
-                  id, user_id, from_account_id, to_account_id, amount_centavos, date, notes, version, deleted_at, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
-              `).run(recordId!, auth.user.id, fromAccountId, toAccountId, amountCentavos, date, notes, now, now);
+                  id, user_id, from_account_id, to_account_id, amount_centavos, date, notes, attachment_data_url, version, deleted_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
+              `).run(recordId!, auth.user.id, fromAccountId, toAccountId, amountCentavos, date, notes, attachmentDataUrl, now, now);
             }
 
             db.prepare(
@@ -1874,6 +1898,32 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
             const existing = db
               .prepare('SELECT * FROM tracker_preferences WHERE user_id = ?')
               .get(auth.user.id) as Record<string, unknown> | undefined;
+
+            const hideAmounts =
+              payload.hideAmounts !== undefined
+                ? (Boolean(payload.hideAmounts) ? 1 : 0)
+                : existing?.hide_amounts !== undefined
+                  ? Number(existing.hide_amounts)
+                  : 0;
+            const sidebarCollapsed =
+              payload.sidebarCollapsed !== undefined
+                ? (Boolean(payload.sidebarCollapsed) ? 1 : 0)
+                : existing?.sidebar_collapsed !== undefined
+                  ? Number(existing.sidebar_collapsed)
+                  : 0;
+            const notificationsEnabled =
+              payload.notificationsEnabled !== undefined
+                ? (Boolean(payload.notificationsEnabled) ? 1 : 0)
+                : existing?.notifications_enabled !== undefined
+                  ? Number(existing.notifications_enabled)
+                  : 0;
+            let dashboardWidgetsJson: string | null = null;
+            if (Array.isArray(payload.dashboardWidgets)) {
+              dashboardWidgetsJson = JSON.stringify(payload.dashboardWidgets.map(String));
+            } else if (existing?.dashboard_widgets_json) {
+              dashboardWidgetsJson = String(existing.dashboard_widgets_json);
+            }
+
             if (existing) {
               if (expectedVersion !== undefined && Number(existing.version) !== expectedVersion) {
                 throw Object.assign(new Error('VERSION_CONFLICT'), {
@@ -1887,6 +1937,10 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
                     serverRecord: {
                       theme: existing.theme,
                       monthlyBudgetCentavos: existing.monthly_budget_centavos,
+                      hideAmounts: Boolean(existing.hide_amounts),
+                      sidebarCollapsed: Boolean(existing.sidebar_collapsed),
+                      dashboardWidgets: existing.dashboard_widgets_json ? JSON.parse(String(existing.dashboard_widgets_json)) : undefined,
+                      notificationsEnabled: Boolean(existing.notifications_enabled),
                       version: Number(existing.version),
                     },
                     serverDeleted: false,
@@ -1895,19 +1949,37 @@ export function registerLedgerAndSyncRoutes(app: Express): void {
               }
               const nextVer = Number(existing.version) + 1;
               db.prepare(
-                'UPDATE tracker_preferences SET theme = ?, monthly_budget_centavos = ?, version = ?, updated_at = ? WHERE user_id = ?'
-              ).run(theme, budget, nextVer, now, auth.user.id);
+                'UPDATE tracker_preferences SET theme = ?, monthly_budget_centavos = ?, hide_amounts = ?, sidebar_collapsed = ?, dashboard_widgets_json = ?, notifications_enabled = ?, version = ?, updated_at = ? WHERE user_id = ?'
+              ).run(theme, budget, hideAmounts, sidebarCollapsed, dashboardWidgetsJson, notificationsEnabled, nextVer, now, auth.user.id);
               results.push({
                 kind,
-                record: { theme, monthlyBudgetCentavos: budget, version: nextVer, updatedAt: now },
+                record: {
+                  theme,
+                  monthlyBudgetCentavos: budget,
+                  hideAmounts: Boolean(hideAmounts),
+                  sidebarCollapsed: Boolean(sidebarCollapsed),
+                  dashboardWidgets: dashboardWidgetsJson ? JSON.parse(dashboardWidgetsJson) : undefined,
+                  notificationsEnabled: Boolean(notificationsEnabled),
+                  version: nextVer,
+                  updatedAt: now,
+                },
               });
             } else {
               db.prepare(
-                'INSERT INTO tracker_preferences (user_id, theme, monthly_budget_centavos, defaults_seeded, version, updated_at) VALUES (?, ?, ?, 1, 1, ?)'
-              ).run(auth.user.id, theme, budget, now);
+                'INSERT INTO tracker_preferences (user_id, theme, monthly_budget_centavos, hide_amounts, sidebar_collapsed, dashboard_widgets_json, notifications_enabled, defaults_seeded, version, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?)'
+              ).run(auth.user.id, theme, budget, hideAmounts, sidebarCollapsed, dashboardWidgetsJson, notificationsEnabled, now);
               results.push({
                 kind,
-                record: { theme, monthlyBudgetCentavos: budget, version: 1, updatedAt: now },
+                record: {
+                  theme,
+                  monthlyBudgetCentavos: budget,
+                  hideAmounts: Boolean(hideAmounts),
+                  sidebarCollapsed: Boolean(sidebarCollapsed),
+                  dashboardWidgets: dashboardWidgetsJson ? JSON.parse(dashboardWidgetsJson) : undefined,
+                  notificationsEnabled: Boolean(notificationsEnabled),
+                  version: 1,
+                  updatedAt: now,
+                },
               });
             }
           } else {

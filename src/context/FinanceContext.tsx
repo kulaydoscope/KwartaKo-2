@@ -52,7 +52,9 @@ import type {
   TrackerPreferences,
   TransactionRecord,
   TransactionType,
+  DashboardWidgetId,
 } from '../types/finance';
+import { DEFAULT_DASHBOARD_WIDGETS } from '../types/finance';
 import { useAuth } from './AuthContext';
 
 const CALC_MODE_KEY = 'peso_ledger_calc_mode';
@@ -194,6 +196,7 @@ interface FinanceContextValue {
     paymentMethod?: string;
     accountId?: string;
     liabilityId?: string;
+    attachmentDataUrl?: string;
   }) => Promise<TransactionRecord>;
   updateTransaction: (
     id: string,
@@ -328,6 +331,7 @@ interface FinanceContextValue {
     amountCentavos: number;
     date: string;
     notes: string;
+    attachmentDataUrl?: string;
   }) => Promise<void>;
   deleteTransfer: (id: string) => Promise<void>;
   addLiability: (input: {
@@ -376,6 +380,15 @@ interface FinanceContextValue {
   toggleTheme: () => Promise<void>;
   setTheme: (theme: ThemeMode) => Promise<void>;
   setMonthlyBudget: (budgetCentavos: number | null) => Promise<void>;
+  hideAmounts: boolean;
+  toggleHideAmounts: () => Promise<void>;
+  sidebarCollapsed: boolean;
+  setSidebarCollapsed: (collapsed: boolean) => Promise<void>;
+  dashboardWidgets: DashboardWidgetId[];
+  updateDashboardWidgets: (widgets: DashboardWidgetId[]) => Promise<void>;
+  resetDashboardWidgets: () => Promise<void>;
+  notificationsEnabled: boolean;
+  setNotificationsEnabled: (enabled: boolean) => Promise<void>;
   retryPendingSync: () => Promise<boolean>;
   discardPendingSyncAndReload: () => Promise<void>;
   resolveConflict: (conflictId: string, strategy: 'keep_server' | 'overwrite_server' | 'save_copy') => Promise<void>;
@@ -692,51 +705,109 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         setSyncError(err instanceof Error ? err.message : 'Failed to load cloud records.');
       });
 
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/sync/stream', { withCredentials: true });
-      sseRef.current = es;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectDelayMs = 2000;
 
-      es.addEventListener('ledger:changed', (event) => {
-        if (sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
-        try {
-          const data = JSON.parse((event as MessageEvent).data) as { sourceClientId?: string | null };
-          if (data.sourceClientId && data.sourceClientId === clientIdRef.current) {
-            return;
+    function connectSse() {
+      if (cancelled || sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
+      try {
+        if (sseRef.current) {
+          try {
+            sseRef.current.close();
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore parse error and reload
+          sseRef.current = null;
         }
-        reloadFromCloud();
-      });
 
-      es.addEventListener('session:revoked', (event) => {
-        if (sessionGenerationRef.current !== gen) return;
-        let reason = 'Your session was signed out.';
-        try {
-          const data = JSON.parse((event as MessageEvent).data) as { reason?: string };
-          if (data.reason) reason = data.reason;
-        } catch {
-          // ignore
-        }
-        es?.close();
-        forceDropSession(reason);
-      });
+        const token = api.getSessionToken();
+        const sseUrl = token ? `/api/sync/stream?token=${encodeURIComponent(token)}` : '/api/sync/stream';
+        const es = new EventSource(sseUrl, { withCredentials: true });
+        sseRef.current = es;
 
-      es.onerror = () => {
-        // SSE is strictly optional in production; safely close failing or unsupported streams
-        if (es) {
-          es.close();
+        es.onopen = () => {
+          reconnectDelayMs = 2000;
+        };
+
+        es.addEventListener('ledger:changed', (event) => {
+          if (sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
+          try {
+            const data = JSON.parse((event as MessageEvent).data) as { sourceClientId?: string | null };
+            if (data.sourceClientId && data.sourceClientId === clientIdRef.current) {
+              return;
+            }
+          } catch {
+            // ignore parse error and reload
+          }
+          reloadFromCloud();
+        });
+
+        es.addEventListener('session:revoked', (event) => {
+          if (sessionGenerationRef.current !== gen) return;
+          let reason = 'Your session was signed out.';
+          try {
+            const data = JSON.parse((event as MessageEvent).data) as { reason?: string };
+            if (data.reason) reason = data.reason;
+          } catch {
+            // ignore
+          }
+          try {
+            es.close();
+          } catch {
+            // ignore
+          }
           if (sseRef.current === es) sseRef.current = null;
+          forceDropSession(reason);
+        });
+
+        es.onerror = () => {
+          try {
+            es.close();
+          } catch {
+            // ignore
+          }
+          if (sseRef.current === es) sseRef.current = null;
+          if (!cancelled && sessionGenerationRef.current === gen && activeUserIdRef.current === activeUserId) {
+            if (reconnectTimer) clearTimeout(reconnectTimer);
+            reconnectTimer = setTimeout(() => {
+              connectSse();
+            }, reconnectDelayMs);
+            reconnectDelayMs = Math.min(reconnectDelayMs * 1.5, 15000);
+          }
+        };
+      } catch {
+        if (!cancelled && sessionGenerationRef.current === gen && activeUserIdRef.current === activeUserId) {
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            connectSse();
+          }, reconnectDelayMs);
+          reconnectDelayMs = Math.min(reconnectDelayMs * 1.5, 15000);
         }
-      };
-    } catch {
-      // Ignore EventSource instantiation errors (e.g. restrictive proxies or unsupported environments)
+      }
     }
+
+    connectSse();
+
+    // Safety background poll to guarantee multi-device updates even if SSE drops
+    const pollInterval = setInterval(() => {
+      if (cancelled || sessionGenerationRef.current !== gen || activeUserIdRef.current !== activeUserId) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        reloadFromCloud();
+      }
+    }, 10000);
+
+    const handleVisibilityOrFocus = () => {
+      if (sessionGenerationRef.current === gen && activeUserIdRef.current === activeUserId) {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          reloadFromCloud();
+        }
+      }
+    };
 
     const handleOnline = () => {
       if (sessionGenerationRef.current === gen && activeUserIdRef.current === activeUserId) {
         flushPendingOpsForActiveUser(activeUserId, gen);
+        reloadFromCloud();
       }
     };
     const handleOffline = () => {
@@ -747,16 +818,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       cancelled = true;
       controller.abort();
-      if (es) {
-        es.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      clearInterval(pollInterval);
+      if (sseRef.current) {
+        try {
+          sseRef.current.close();
+        } catch {
+          // ignore
+        }
+        sseRef.current = null;
       }
-      if (sseRef.current === es) sseRef.current = null;
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [
     activeUserId,
@@ -931,6 +1012,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       paymentMethod?: string;
       accountId?: string;
       liabilityId?: string;
+      attachmentDataUrl?: string;
     }) => {
       const now = new Date().toISOString();
       const rec: TransactionRecord = {
@@ -945,6 +1027,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         paymentMethod: input.paymentMethod,
         accountId: input.accountId,
         liabilityId: input.liabilityId,
+        attachmentDataUrl: input.attachmentDataUrl,
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -2080,6 +2163,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       amountCentavos: number;
       date: string;
       notes: string;
+      attachmentDataUrl?: string;
     }) => {
       const now = new Date().toISOString();
       const tr: FundTransferRecord = {
@@ -2089,6 +2173,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         amountCentavos: input.amountCentavos,
         date: input.date,
         notes: input.notes.trim(),
+        attachmentDataUrl: input.attachmentDataUrl,
         version: 1,
         createdAt: now,
         updatedAt: now,
@@ -2353,6 +2438,83 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [preferences, sendAtomicMutation]
   );
 
+  const hideAmounts = Boolean(preferences.hideAmounts);
+  const toggleHideAmounts = useCallback(async () => {
+    const next: TrackerPreferences = { ...preferences, hideAmounts: !preferences.hideAmounts };
+    setPreferences(next);
+    await sendAtomicMutation([
+      {
+        kind: 'preferences',
+        action: 'upsert',
+        recordId: 'preferences',
+        payload: next,
+        expectedVersion: preferences.version,
+      },
+    ]);
+  }, [preferences, sendAtomicMutation]);
+
+  const sidebarCollapsed = Boolean(preferences.sidebarCollapsed);
+  const setSidebarCollapsed = useCallback(
+    async (collapsed: boolean) => {
+      const next: TrackerPreferences = { ...preferences, sidebarCollapsed: collapsed };
+      setPreferences(next);
+      await sendAtomicMutation([
+        {
+          kind: 'preferences',
+          action: 'upsert',
+          recordId: 'preferences',
+          payload: next,
+          expectedVersion: preferences.version,
+        },
+      ]);
+    },
+    [preferences, sendAtomicMutation]
+  );
+
+  const dashboardWidgets =
+    preferences.dashboardWidgets && preferences.dashboardWidgets.length > 0
+      ? preferences.dashboardWidgets
+      : DEFAULT_DASHBOARD_WIDGETS;
+
+  const updateDashboardWidgets = useCallback(
+    async (widgets: DashboardWidgetId[]) => {
+      const next: TrackerPreferences = { ...preferences, dashboardWidgets: widgets };
+      setPreferences(next);
+      await sendAtomicMutation([
+        {
+          kind: 'preferences',
+          action: 'upsert',
+          recordId: 'preferences',
+          payload: next,
+          expectedVersion: preferences.version,
+        },
+      ]);
+    },
+    [preferences, sendAtomicMutation]
+  );
+
+  const resetDashboardWidgets = useCallback(async () => {
+    await updateDashboardWidgets(DEFAULT_DASHBOARD_WIDGETS);
+  }, [updateDashboardWidgets]);
+
+  const notificationsEnabled = Boolean(preferences.notificationsEnabled);
+  const setNotificationsEnabled = useCallback(
+    async (enabled: boolean) => {
+      const next: TrackerPreferences = { ...preferences, notificationsEnabled: enabled };
+      setPreferences(next);
+      await sendAtomicMutation([
+        {
+          kind: 'preferences',
+          action: 'upsert',
+          recordId: 'preferences',
+          payload: next,
+          expectedVersion: preferences.version,
+        },
+      ]);
+    },
+    [preferences, sendAtomicMutation]
+  );
+
   const retryPendingSync = useCallback(async () => {
     const uid = activeUserIdRef.current;
     if (!uid) return false;
@@ -2511,6 +2673,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       setTheme,
       setMonthlyBudget,
+      hideAmounts,
+      toggleHideAmounts,
+      sidebarCollapsed,
+      setSidebarCollapsed,
+      dashboardWidgets,
+      updateDashboardWidgets,
+      resetDashboardWidgets,
+      notificationsEnabled,
+      setNotificationsEnabled,
       retryPendingSync,
       discardPendingSyncAndReload,
       resolveConflict,
@@ -2582,6 +2753,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       toggleTheme,
       setTheme,
       setMonthlyBudget,
+      hideAmounts,
+      toggleHideAmounts,
+      sidebarCollapsed,
+      setSidebarCollapsed,
+      dashboardWidgets,
+      updateDashboardWidgets,
+      resetDashboardWidgets,
+      notificationsEnabled,
+      setNotificationsEnabled,
       retryPendingSync,
       discardPendingSyncAndReload,
       resolveConflict,

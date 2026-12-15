@@ -682,4 +682,8 @@ export const api = {
       method: 'GET',
     });
   },
+
+  getSessionToken() {
+    return getStoredSessionToken();
+  },
 };

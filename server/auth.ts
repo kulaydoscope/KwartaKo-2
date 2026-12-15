@@ -107,6 +107,9 @@ export function extractAuthToken(req: Request): { token: string | null; viaCooki
   }
   const cookieToken = extractCookieToken(req);
   if (cookieToken) return { token: cookieToken, viaCookie: true };
+  if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    return { token: req.query.token.trim(), viaCookie: false };
+  }
   return { token: null, viaCookie: false };
 }
 

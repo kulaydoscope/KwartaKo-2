@@ -3,10 +3,14 @@ import {
   AlertCircle,
   Archive,
   ArrowLeftRight,
+  Bell,
+  BellRing,
   CheckCircle2,
   Cloud,
   Database,
   Download,
+  Eye,
+  EyeOff,
   Loader2,
   LogIn,
   LogOut,
@@ -70,7 +74,55 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
     addPlatform,
     deletePlatform,
     refreshLegacyLocalData,
+    hideAmounts,
+    toggleHideAmounts,
+    notificationsEnabled,
+    setNotificationsEnabled,
+    resetDashboardWidgets,
   } = useFinance();
+
+  // Notification state
+  const [notificationPermission, setNotificationPermission] = useState<'default' | 'granted' | 'denied' | 'unsupported'>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [notificationMsg, setNotificationMsg] = useState<string | null>(null);
+  const [privacyMsg, setPrivacyMsg] = useState<string | null>(null);
+
+  const handleRequestNotificationPermission = async () => {
+    if (!('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      return;
+    }
+    try {
+      const result = await Notification.requestPermission();
+      setNotificationPermission(result);
+      if (result === 'granted') {
+        await setNotificationsEnabled(true);
+        setNotificationMsg('Notifications enabled! You will receive due-date and purchase reminders.');
+      } else if (result === 'denied') {
+        setNotificationMsg('Notifications were blocked. Please enable them in your browser site permissions to receive reminders.');
+      }
+    } catch {
+      setNotificationMsg('Could not request notification permissions.');
+    }
+  };
+
+  const handleSendTestNotification = () => {
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      setNotificationMsg('Please grant browser notification permission first.');
+      return;
+    }
+    try {
+      new Notification('KwartaKo Reminder', {
+        body: 'This is a test notification from KwartaKo. Your payment and purchase reminders are active!',
+        icon: '/icon.svg',
+      });
+      setNotificationMsg('Test notification dispatched to your browser.');
+    } catch {
+      setNotificationMsg('Unable to dispatch test notification.');
+    }
+  };
 
   // Display Name
   const [ownerNameInput, setOwnerNameInput] = useState(user?.trackerOwnerName ?? '');
@@ -440,6 +492,87 @@ export function SettingsView({ onOpenMigrationWithBundle }: SettingsViewProps) {
               {mode === 'light' ? 'Light Mode' : mode === 'dark' ? 'Dark Mode' : 'Black AMOLED'}
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* Notifications & Privacy Settings */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-5">
+        <div>
+          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+            <BellRing className="w-4 h-4 text-[#00A651]" />
+            Notifications &amp; Privacy
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Manage bill reminders, purchase alerts, and global financial amount privacy masking.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Notifications Card */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">Browser Reminders</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Status: <strong className="capitalize">{notificationPermission}</strong>
+                </p>
+              </div>
+              <Bell className="w-5 h-5 text-slate-400" />
+            </div>
+
+            {notificationPermission !== 'granted' ? (
+              <button
+                type="button"
+                onClick={handleRequestNotificationPermission}
+                disabled={notificationPermission === 'unsupported'}
+                className="w-full btn-tactile-primary text-xs"
+              >
+                {notificationPermission === 'unsupported' ? 'Notifications Unsupported' : 'Enable Notifications'}
+              </button>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-100 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 text-xs font-medium">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Active
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSendTestNotification}
+                  className="btn-tactile-secondary text-xs flex-1"
+                >
+                  Send Test Alert
+                </button>
+              </div>
+            )}
+
+            {notificationMsg && (
+              <p role="status" className="text-xs text-teal-700 dark:text-teal-400">{notificationMsg}</p>
+            )}
+          </div>
+
+          {/* Privacy Mask Card */}
+          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-900 dark:text-white">Global Privacy Mask</p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {hideAmounts ? 'Amounts are hidden (₱ ••••••)' : 'Amounts are fully visible'}
+                </p>
+              </div>
+              {hideAmounts ? <EyeOff className="w-5 h-5 text-amber-600" /> : <Eye className="w-5 h-5 text-slate-400" />}
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleHideAmounts}
+              className={`w-full text-xs font-semibold py-2.5 px-3 rounded-xl transition-all ${
+                hideAmounts
+                  ? 'bg-amber-500 text-white hover:bg-amber-600 shadow-xs'
+                  : 'bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-slate-700'
+              }`}
+            >
+              {hideAmounts ? 'Disable Privacy Mask (Reveal)' : 'Enable Privacy Mask (Hide Balances)'}
+            </button>
+          </div>
         </div>
       </section>
 

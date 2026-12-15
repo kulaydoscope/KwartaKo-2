@@ -49,7 +49,7 @@ function KwartaKoShell() {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [sectionRetryCount, setSectionRetryCount] = useState(0);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
-  const [quickAddType, setQuickAddType] = useState<TransactionType>('expense');
+  const [quickAddType, setQuickAddType] = useState<TransactionType | 'transfer'>('expense');
   const [quickAddDate, setQuickAddDate] = useState<string | undefined>(undefined);
   const [editingTx, setEditingTx] = useState<TransactionRecord | null>(null);
   const [editingFutureId, setEditingFutureId] = useState<string | null>(null);
@@ -74,7 +74,7 @@ function KwartaKoShell() {
     );
   }
 
-  const openQuickAdd = (initialType: TransactionType = 'expense', initialDate?: string) => {
+  const openQuickAdd = (initialType: TransactionType | 'transfer' = 'expense', initialDate?: string) => {
     setEditingTx(null);
     setQuickAddType(initialType);
     setQuickAddDate(initialDate);

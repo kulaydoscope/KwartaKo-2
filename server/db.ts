@@ -348,7 +348,14 @@ export function getDb(): DatabaseSync {
   ensureColumnExists(db, 'categories', 'color', 'TEXT');
   ensureColumnExists(db, 'categories', 'archived', 'INTEGER NOT NULL DEFAULT 0');
 
+  ensureColumnExists(db, 'financial_transactions', 'attachment_data_url', 'TEXT');
+  ensureColumnExists(db, 'fund_transfers', 'attachment_data_url', 'TEXT');
+
   ensureColumnExists(db, 'tracker_preferences', 'defaults_seeded', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumnExists(db, 'tracker_preferences', 'hide_amounts', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumnExists(db, 'tracker_preferences', 'sidebar_collapsed', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumnExists(db, 'tracker_preferences', 'dashboard_widgets_json', 'TEXT');
+  ensureColumnExists(db, 'tracker_preferences', 'notifications_enabled', 'INTEGER NOT NULL DEFAULT 0');
 
   dbInstance = db;
   return db;
@@ -571,6 +578,7 @@ export function rowToTransfer(row: Record<string, unknown>): FundTransferRecord 
     amountCentavos: Number(row.amount_centavos),
     date: String(row.date),
     notes: String(row.notes ?? ''),
+    attachmentDataUrl: row.attachment_data_url ? String(row.attachment_data_url) : undefined,
     version: Number(row.version ?? 1),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -638,6 +646,7 @@ export function rowToTransaction(row: Record<string, unknown>): TransactionRecor
     linkedDeliveryId: row.linked_delivery_id ? String(row.linked_delivery_id) : undefined,
     linkedFutureExpenseId: row.linked_future_expense_id ? String(row.linked_future_expense_id) : undefined,
     linkedRepaymentId: row.linked_repayment_id ? String(row.linked_repayment_id) : undefined,
+    attachmentDataUrl: row.attachment_data_url ? String(row.attachment_data_url) : undefined,
     version: Number(row.version),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -773,14 +782,32 @@ export function getUserLedgerSnapshot(db: DatabaseSync, userId: string) {
     .all(userId) as Record<string, unknown>[];
 
   const prefRow = db
-    .prepare('SELECT theme, monthly_budget_centavos, version, updated_at FROM tracker_preferences WHERE user_id = ?')
+    .prepare(
+      'SELECT theme, monthly_budget_centavos, hide_amounts, sidebar_collapsed, dashboard_widgets_json, notifications_enabled, version, updated_at FROM tracker_preferences WHERE user_id = ?'
+    )
     .get(userId) as Record<string, unknown> | undefined;
+
+  let dashboardWidgets: import('../src/types/finance.ts').DashboardWidgetId[] | undefined;
+  if (prefRow?.dashboard_widgets_json) {
+    try {
+      const parsed = JSON.parse(String(prefRow.dashboard_widgets_json));
+      if (Array.isArray(parsed)) {
+        dashboardWidgets = parsed as import('../src/types/finance.ts').DashboardWidgetId[];
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
 
   const preferences: TrackerPreferences = prefRow
     ? {
         theme: (prefRow.theme as ThemeMode) || 'light',
         monthlyBudgetCentavos:
           prefRow.monthly_budget_centavos != null ? Number(prefRow.monthly_budget_centavos) : null,
+        hideAmounts: Boolean(prefRow.hide_amounts),
+        sidebarCollapsed: Boolean(prefRow.sidebar_collapsed),
+        dashboardWidgets,
+        notificationsEnabled: Boolean(prefRow.notifications_enabled),
         version: Number(prefRow.version ?? 1),
         updatedAt: String(prefRow.updated_at),
       }

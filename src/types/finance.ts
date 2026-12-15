@@ -90,6 +90,7 @@ export interface FundTransferRecord {
   amountCentavos: number;
   date: string; // YYYY-MM-DD
   notes: string;
+  attachmentDataUrl?: string;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -149,6 +150,7 @@ export interface TransactionRecord {
   linkedDeliveryId?: string;
   linkedFutureExpenseId?: string;
   linkedRepaymentId?: string;
+  attachmentDataUrl?: string;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -213,9 +215,38 @@ export interface CategoryRecord {
   updatedAt?: string;
 }
 
+export type DashboardWidgetId =
+  | 'total_balance'
+  | 'income_expense'
+  | 'savings_rate'
+  | 'account_balances'
+  | 'recent_transactions'
+  | 'spending_breakdown'
+  | 'upcoming_bills'
+  | 'monthly_summary'
+  | 'deliveries_summary'
+  | 'budget_progress';
+
+export const DEFAULT_DASHBOARD_WIDGETS: DashboardWidgetId[] = [
+  'total_balance',
+  'income_expense',
+  'savings_rate',
+  'budget_progress',
+  'account_balances',
+  'spending_breakdown',
+  'upcoming_bills',
+  'deliveries_summary',
+  'recent_transactions',
+  'monthly_summary',
+];
+
 export interface TrackerPreferences {
   theme: ThemeMode;
   monthlyBudgetCentavos: number | null;
+  hideAmounts?: boolean;
+  sidebarCollapsed?: boolean;
+  dashboardWidgets?: DashboardWidgetId[];
+  notificationsEnabled?: boolean;
   version: number;
   updatedAt?: string;
 }

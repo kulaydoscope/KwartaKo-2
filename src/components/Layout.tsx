@@ -10,6 +10,8 @@ import {
   CalendarDays,
   CheckCircle2,
   CloudOff,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   ListOrdered,
   Loader2,
@@ -17,6 +19,8 @@ import {
   Moon,
   MoreHorizontal,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Settings,
@@ -53,8 +57,8 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashb
   { id: 'future-expenses', label: 'Future Expenses', icon: CalendarClock },
   { id: 'transactions', label: 'Transactions', icon: ListOrdered },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays },
-  { id: 'accounts', label: 'Accounts & Loans', icon: Wallet },
-  { id: 'deliveries', label: 'Orders & Deliveries', icon: Package },
+  { id: 'accounts', label: 'Accounts & Financing', icon: Wallet },
+  { id: 'deliveries', label: 'Purchases & Deliveries', icon: Package },
   { id: 'reports', label: 'Reports & Budget', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -67,7 +71,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
   transactions: 'Transaction History',
   calendar: 'Expense Calendar',
   accounts: 'Accounts & Financing',
-  deliveries: 'Orders & Deliveries',
+  deliveries: 'Purchases & Deliveries',
   reports: 'Reports & Budget',
   settings: 'Settings',
 };
@@ -80,7 +84,7 @@ const MOBILE_SECTION_TITLES: Record<NavSection, string> = {
   transactions: 'History',
   calendar: 'Calendar',
   accounts: 'Accounts',
-  deliveries: 'Orders',
+  deliveries: 'Purchases',
   reports: 'Reports',
   settings: 'Settings',
 };
@@ -89,7 +93,7 @@ const MORE_SHEET_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Layo
   { id: 'income', label: 'Income', icon: ArrowDownLeft },
   { id: 'expenses', label: 'Expenses', icon: ArrowUpRight },
   { id: 'future-expenses', label: 'Future Expenses', icon: CalendarClock },
-  { id: 'deliveries', label: 'Orders & Deliveries', icon: Package },
+  { id: 'deliveries', label: 'Purchases & Deliveries', icon: Package },
   { id: 'reports', label: 'Reports & Budget', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
@@ -97,7 +101,7 @@ const MORE_SHEET_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Layo
 interface LayoutProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
-  onOpenQuickAdd: (initialType?: TransactionType) => void;
+  onOpenQuickAdd: (initialType?: TransactionType | 'transfer') => void;
   onOpenConflicts: () => void;
   onOpenMigration: () => void;
   children: ReactNode;
@@ -127,6 +131,10 @@ export function Layout({
     legacyLocalData,
     retryPendingSync,
     discardPendingSyncAndReload,
+    hideAmounts,
+    toggleHideAmounts,
+    sidebarCollapsed,
+    setSidebarCollapsed,
   } = useFinance();
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -168,10 +176,10 @@ export function Layout({
       return (
         <span
           data-testid="sync-status"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#85877F] dark:text-[#AAAFA5] whitespace-nowrap shrink-0"
         >
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>Loading records</span>
+          <span>Loading</span>
         </span>
       );
     }
@@ -179,10 +187,10 @@ export function Layout({
       return (
         <span
           data-testid="sync-status"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-400 whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#858B7A] dark:text-[#A6AD98] whitespace-nowrap shrink-0"
         >
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>Saving</span>
+          <span>Syncing</span>
         </span>
       );
     }
@@ -197,7 +205,7 @@ export function Layout({
         >
           <CloudOff className="w-3.5 h-3.5" />
           <span>
-            Offline — changes pending{pendingCount > 0 ? ` (${pendingCount})` : ''}
+            Offline ({pendingCount > 0 ? pendingCount : 1})
           </span>
         </button>
       );
@@ -209,17 +217,17 @@ export function Layout({
           data-testid="sync-status"
           onClick={() => (conflicts.length > 0 ? onOpenConflicts() : retryPendingSync())}
           title={syncError ?? 'Synchronization failed'}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-red-700 dark:text-red-400 hover:underline whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-400 hover:underline whitespace-nowrap shrink-0"
         >
           <AlertTriangle className="w-3.5 h-3.5" />
-          <span>Synchronization failed</span>
+          <span>Sync issue</span>
         </button>
       );
     }
     return (
       <span
         data-testid="sync-status"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#6B8E70] whitespace-nowrap shrink-0"
       >
         <CheckCircle2 className="w-3.5 h-3.5" />
         <span>Saved to cloud</span>
@@ -227,15 +235,21 @@ export function Layout({
     );
   };
 
-  const sidebarContent = (
-    <div className="flex flex-col h-full">
-      <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+  // Reusable Sidebar Content
+  const renderSidebarContent = (isCollapsed = false) => (
+    <div className="flex flex-col h-full bg-[#FAF8F2] dark:bg-[#252A27]">
+      {/* Brand Header */}
+      <div className={`py-4 border-b border-[#E0DBD0] dark:border-[#3A403B] flex items-center justify-between gap-2 ${
+        isCollapsed ? 'px-3 justify-center' : 'px-5'
+      }`}>
         <a
           href="#dashboard"
           onClick={(e) => {
             e.preventDefault();
             handleNavClick('dashboard');
           }}
+          className="flex items-center gap-2"
+          title="KwartaKo"
         >
           <KwartaKoBrand />
         </a>
@@ -243,20 +257,21 @@ export function Layout({
           type="button"
           onClick={() => setMobileOpen(false)}
           aria-label="Close navigation menu"
-          className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+          className="lg:hidden p-1.5 rounded-lg text-[#85877F] hover:bg-[#ECE8DE] dark:hover:bg-[#202321]"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {user && (
-        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
-          <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">Workspace Profile</p>
+      {/* User Workspace Profile */}
+      {user && !isCollapsed && (
+        <div className="px-4 py-3 border-b border-[#E0DBD0] dark:border-[#3A403B]">
+          <p className="text-[11px] font-medium text-[#85877F] dark:text-[#AAAFA5]">Workspace Profile</p>
           <div className="mt-1 flex items-center gap-2 min-w-0">
-            <UserCircle2 className="w-4 h-4 text-[#00A651] shrink-0" />
+            <UserCircle2 className="w-4 h-4 text-[#858B7A] shrink-0" />
             <span
               data-testid="tracker-owner-name"
-              className="text-sm font-semibold text-slate-900 dark:text-white truncate"
+              className="text-sm font-semibold text-[#343A35] dark:text-[#E9E6DC] truncate"
             >
               {user.trackerOwnerName}
             </span>
@@ -264,7 +279,8 @@ export function Layout({
         </div>
       )}
 
-      <nav aria-label="Primary Navigation" className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+      {/* Navigation Items */}
+      <nav aria-label="Primary Navigation" className="flex-1 px-2.5 py-4 space-y-1.5 overflow-y-auto overflow-x-hidden">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeSection === item.id;
@@ -279,50 +295,87 @@ export function Layout({
               key={item.id}
               type="button"
               onClick={() => handleNavClick(item.id)}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[42px] rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+              title={item.label}
+              className={`w-full flex items-center min-h-[42px] rounded-xl text-sm font-semibold transition-all relative ${
+                isCollapsed ? 'justify-center p-2.5' : 'justify-between px-3.5 py-2.5 gap-2.5'
+              } ${
                 active
-                  ? 'bg-[#00A651] text-white'
-                  : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                  ? 'bg-[#343A35] text-[#FAF8F2] dark:bg-[#E9E6DC] dark:text-[#202321] shadow-xs'
+                  : 'text-[#85877F] dark:text-[#AAAFA5] hover:bg-[#ECE8DE] dark:hover:bg-[#343A35]/60 hover:text-[#343A35] dark:hover:text-[#E9E6DC]'
               }`}
             >
-              <span className="flex items-center gap-2.5 min-w-0">
+              <span className={`flex items-center min-w-0 ${isCollapsed ? 'justify-center' : 'gap-3'}`}>
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                {!isCollapsed && <span className="truncate">{item.label}</span>}
               </span>
               {count > 0 && (
-                <span
-                  className={`text-xs font-mono-num ${
-                    active ? 'text-white/90' : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {count}
-                </span>
+                isCollapsed ? (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#C86D56]" />
+                ) : (
+                  <span
+                    className={`text-xs font-mono-num px-1.5 py-0.5 rounded-md ${
+                      active
+                        ? 'bg-[#FAF8F2]/20 text-[#FAF8F2] dark:bg-[#202321]/20 dark:text-[#202321]'
+                        : 'bg-[#ECE8DE] dark:bg-[#343A35] text-[#85877F] dark:text-[#AAAFA5]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )
               )}
             </button>
           );
         })}
       </nav>
 
-      <div className="px-4 py-4 border-t border-slate-200 dark:border-slate-800 space-y-3 text-xs">
-        <PWAInstallControl variant="sidebar" />
-        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-          <span>Today (Manila)</span>
-          <span className="font-mono-num font-medium text-slate-800 dark:text-slate-200">
-            {formatDateDisplay(todayIso)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between text-slate-500 dark:text-slate-400">
-          <span>Currency</span>
-          <span className="font-mono-num font-medium text-slate-800 dark:text-slate-200">PHP (₱)</span>
-        </div>
+      {/* Collapse / Expand Toggle & Sidebar Footer */}
+      <div className={`py-4 border-t border-[#E0DBD0] dark:border-[#3A403B] space-y-2.5 text-xs ${
+        isCollapsed ? 'px-2' : 'px-4'
+      }`}>
+        {/* Toggle Collapse Button on Desktop */}
+        <button
+          type="button"
+          onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+          title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden lg:flex w-full min-h-[38px] items-center justify-center gap-2 p-2 rounded-xl text-[#85877F] dark:text-[#AAAFA5] hover:bg-[#ECE8DE] dark:hover:bg-[#343A35] transition-colors"
+        >
+          {isCollapsed ? (
+            <PanelLeftOpen className="w-4 h-4" />
+          ) : (
+            <>
+              <PanelLeftClose className="w-4 h-4" />
+              <span className="font-medium">Collapse Sidebar</span>
+            </>
+          )}
+        </button>
+
+        {!isCollapsed && (
+          <>
+            <PWAInstallControl variant="sidebar" />
+            <div className="flex items-center justify-between text-[#85877F] dark:text-[#AAAFA5]">
+              <span>Manila Time</span>
+              <span className="font-mono-num font-medium text-[#343A35] dark:text-[#E9E6DC]">
+                {formatDateDisplay(todayIso)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[#85877F] dark:text-[#AAAFA5]">
+              <span>Currency</span>
+              <span className="font-mono-num font-medium text-[#343A35] dark:text-[#E9E6DC]">PHP (₱)</span>
+            </div>
+          </>
+        )}
+
         <button
           type="button"
           onClick={handleSignOutClick}
           disabled={logoutBusy}
-          className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-colors whitespace-nowrap"
+          title="Switch workspace / landing page"
+          className={`w-full min-h-[38px] inline-flex items-center justify-center gap-2 p-2 rounded-xl border border-[#E0DBD0] dark:border-[#3A403B] text-[#85877F] dark:text-[#AAAFA5] hover:bg-[#ECE8DE] dark:hover:bg-[#343A35] font-medium transition-colors whitespace-nowrap ${
+            isCollapsed ? 'px-2' : 'px-3'
+          }`}
         >
-          <ArrowLeftRight className="w-3.5 h-3.5" />
-          <span>{logoutBusy ? 'Returning...' : 'Switch Name / Landing'}</span>
+          <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+          {!isCollapsed && <span>{logoutBusy ? 'Returning...' : 'Switch Workspace'}</span>}
         </button>
       </div>
     </div>
@@ -331,98 +384,119 @@ export function Layout({
   const isMoreSectionActive = MORE_SHEET_ITEMS.some((m) => m.id === activeSection);
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
-        {sidebarContent}
+    <div className="min-h-screen flex bg-[#F3F0E8] dark:bg-[#202321] text-[#343A35] dark:text-[#E9E6DC]">
+      {/* Desktop Sidebar (Collapsible) */}
+      <aside
+        className={`hidden lg:flex lg:shrink-0 lg:flex-col border-r border-[#E0DBD0] dark:border-[#3A403B] transition-all duration-200 ${
+          sidebarCollapsed ? 'lg:w-20' : 'lg:w-64'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
       {/* Mobile Sidebar Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-64 max-w-[82vw] bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col">
-            {sidebarContent}
+          <aside className="relative z-10 w-64 max-w-[82vw] border-r border-[#E0DBD0] dark:border-[#3A403B] flex flex-col">
+            {renderSidebarContent(false)}
           </aside>
         </div>
       )}
 
+      {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 py-3 flex items-center justify-between gap-2 sm:gap-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-30 bg-[#FAF8F2]/95 dark:bg-[#252A27]/95 backdrop-blur-md border-b border-[#E0DBD0] dark:border-[#3A403B] px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+              className="lg:hidden min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border border-[#E0DBD0] dark:border-[#3A403B] text-[#343A35] dark:text-[#E9E6DC]"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
-            <h1 className="font-display text-base sm:text-xl font-bold text-slate-900 dark:text-white truncate">
+            <h1 className="font-display text-lg sm:text-xl font-bold text-[#343A35] dark:text-[#E9E6DC] truncate">
               <span className="sm:hidden">{MOBILE_SECTION_TITLES[activeSection]}</span>
               <span className="hidden sm:inline">{SECTION_TITLES[activeSection]}</span>
             </h1>
-            <div className="hidden sm:flex items-center pl-3 border-l border-slate-200 dark:border-slate-800">
+            <div className="hidden sm:flex items-center pl-3 border-l border-[#E0DBD0] dark:border-[#3A403B]">
               {renderSyncBadge()}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <div className="hidden md:block">
               <PWAInstallControl variant="compact" />
             </div>
 
+            {/* Global Privacy Toggle (Eye / EyeOff) */}
+            <button
+              type="button"
+              onClick={() => toggleHideAmounts()}
+              title={hideAmounts ? 'Show financial amounts' : 'Mask financial amounts (Privacy Mode)'}
+              aria-label={hideAmounts ? 'Show amounts' : 'Hide amounts'}
+              className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border transition-all ${
+                hideAmounts
+                  ? 'border-amber-400 bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                  : 'btn-tactile-secondary'
+              }`}
+            >
+              {hideAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+
+            {/* Calculator Toggle */}
             <button
               type="button"
               onClick={handleToggleCalc}
-              aria-label="Open calculator"
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              aria-label="Open floating calculator"
+              className="btn-tactile-secondary text-xs"
             >
-              <Calculator className="w-3.5 h-3.5" />
+              <Calculator className="w-4 h-4" />
               <span className="hidden sm:inline">Calculator</span>
             </button>
 
+            {/* Theme Toggle */}
             <button
               type="button"
               onClick={() => toggleTheme()}
               aria-label={preferences.theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              className="btn-tactile-secondary text-xs"
             >
               {preferences.theme === 'light' ? (
                 <>
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="hidden md:inline">Light Mode</span>
+                  <Sun className="w-4 h-4 text-amber-500" />
+                  <span className="hidden md:inline">Light</span>
                 </>
               ) : (
                 <>
-                  <Moon className="w-3.5 h-3.5 text-teal-400" />
-                  <span className="hidden md:inline">
-                    {preferences.theme === 'black' ? 'Black Mode' : 'Dark Mode'}
-                  </span>
+                  <Moon className="w-4 h-4 text-[#A6AD98]" />
+                  <span className="hidden md:inline">Dark</span>
                 </>
               )}
             </button>
 
+            {/* Quick Add Button */}
             <button
               type="button"
               onClick={() => onOpenQuickAdd('expense')}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="btn-tactile-primary text-xs"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4" />
               <span>Quick Add</span>
             </button>
           </div>
         </header>
 
-        {/* Mobile Sync Bar */}
-        <div className="sm:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-2 flex items-center justify-between gap-2">
+        {/* Mobile Sync Indicator */}
+        <div className="sm:hidden bg-[#FAF8F2] dark:bg-[#252A27] border-b border-[#E0DBD0] dark:border-[#3A403B] px-4 py-2 flex items-center justify-between gap-2">
           {renderSyncBadge()}
           {user && (
-            <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+            <span className="text-xs text-[#85877F] dark:text-[#AAAFA5] truncate">
               {user.trackerOwnerName}
             </span>
           )}
@@ -434,7 +508,7 @@ export function Layout({
             {conflicts.length > 0 && (
               <div
                 role="alert"
-                className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
               >
                 <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -443,14 +517,14 @@ export function Layout({
                       {conflicts.length} synchronization {conflicts.length === 1 ? 'conflict' : 'conflicts'} detected
                     </p>
                     <p className="opacity-90 mt-0.5">
-                      Another active session modified a record while you were editing. Review changes before saving.
+                      Another active device modified records while you were working. Review changes before saving.
                     </p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenConflicts}
-                  className="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
+                  className="btn-tactile-primary text-xs self-start sm:self-center"
                 >
                   Resolve Conflicts
                 </button>
@@ -460,13 +534,13 @@ export function Layout({
             {syncStatus === 'failed' && syncError && conflicts.length === 0 && (
               <div
                 role="alert"
-                className="rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
               >
-                <p className="text-xs text-red-800 dark:text-red-200">{syncError}</p>
+                <p className="text-xs text-rose-800 dark:text-rose-200">{syncError}</p>
                 <button
                   type="button"
                   onClick={() => retryPendingSync()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
+                  className="btn-tactile-secondary text-xs self-start sm:self-center"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Retry Sync</span>
@@ -477,22 +551,22 @@ export function Layout({
             {legacyLocalData && (
               <div
                 role="status"
-                className="rounded-xl border border-teal-200 dark:border-teal-900 bg-teal-50 dark:bg-teal-950/40 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl border border-[#E0DBD0] dark:border-[#3A403B] bg-[#FAF8F2] dark:bg-[#252A27] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
               >
-                <div className="text-xs text-teal-900 dark:text-teal-200">
+                <div className="text-xs text-[#343A35] dark:text-[#E9E6DC]">
                   <p className="font-semibold">
-                    Existing local browser KwartaKo data found ({legacyLocalData.transactions.length} transactions,{' '}
+                    Local browser data found ({legacyLocalData.transactions.length} transactions,{' '}
                     {legacyLocalData.futureExpenses.length} future expenses, {legacyLocalData.deliveries.length}{' '}
-                    orders)
+                    purchases)
                   </p>
-                  <p className="opacity-90 mt-0.5">
+                  <p className="opacity-80 mt-0.5">
                     Review and confirm whether these local records belong to {user?.trackerOwnerName} before importing.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onOpenMigration}
-                  className="px-3.5 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold whitespace-nowrap shrink-0 self-start sm:self-center"
+                  className="btn-tactile-primary text-xs self-start sm:self-center"
                 >
                   Review &amp; Migrate
                 </button>
@@ -507,7 +581,7 @@ export function Layout({
       {/* Mobile Bottom Navigation Bar */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#FAF8F2]/95 dark:bg-[#252A27]/95 backdrop-blur-md border-t border-[#E0DBD0] dark:border-[#3A403B] pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5">
           {[
@@ -523,8 +597,8 @@ export function Layout({
                 key={item.id}
                 type="button"
                 onClick={() => handleNavClick(item.id)}
-                className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium ${
-                  active ? 'text-[#00A651]' : 'text-slate-500 dark:text-slate-400'
+                className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
+                  active ? 'text-[#343A35] dark:text-[#E9E6DC]' : 'text-[#85877F] dark:text-[#AAAFA5]'
                 }`}
               >
                 <Icon className="w-5 h-5" />
@@ -536,8 +610,8 @@ export function Layout({
             type="button"
             onClick={() => setMoreSheetOpen((v) => !v)}
             aria-expanded={moreSheetOpen}
-            className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-medium ${
-              moreSheetOpen || isMoreSectionActive ? 'text-[#00A651]' : 'text-slate-500 dark:text-slate-400'
+            className={`min-h-[54px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 text-[11px] font-semibold ${
+              moreSheetOpen || isMoreSectionActive ? 'text-[#343A35] dark:text-[#E9E6DC]' : 'text-[#85877F] dark:text-[#AAAFA5]'
             }`}
           >
             <MoreHorizontal className="w-5 h-5" />
@@ -550,7 +624,7 @@ export function Layout({
       {moreSheetOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end">
           <div
-            className="fixed inset-0 bg-slate-950/60"
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMoreSheetOpen(false)}
             aria-hidden="true"
           />
@@ -558,17 +632,17 @@ export function Layout({
             role="dialog"
             aria-modal="true"
             aria-label="More navigation options"
-            className="relative z-10 rounded-t-2xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 max-h-[80vh] overflow-y-auto"
+            className="relative z-10 rounded-t-3xl bg-[#FAF8F2] dark:bg-[#252A27] border-t border-[#E0DBD0] dark:border-[#3A403B] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 max-h-[80vh] overflow-y-auto"
           >
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-              <span className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E0DBD0] dark:border-[#3A403B]">
+              <span className="font-display text-sm font-semibold text-[#343A35] dark:text-[#E9E6DC]">
                 More Sections
               </span>
               <button
                 type="button"
                 onClick={() => setMoreSheetOpen(false)}
                 aria-label="Close menu"
-                className="p-2 rounded-lg text-slate-400"
+                className="p-2 rounded-xl text-[#85877F] hover:bg-[#ECE8DE] dark:hover:bg-[#202321]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -582,10 +656,10 @@ export function Layout({
                     key={item.id}
                     type="button"
                     onClick={() => handleNavClick(item.id)}
-                    className={`min-h-[48px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left text-xs font-semibold ${
+                    className={`min-h-[48px] flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left text-xs font-semibold transition-all ${
                       active
-                        ? 'border-[#00A651] bg-emerald-50 dark:bg-emerald-950/40 text-[#00A651]'
-                        : 'border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
+                        ? 'border-[#343A35] bg-[#343A35] text-[#FAF8F2] dark:border-[#E9E6DC] dark:bg-[#E9E6DC] dark:text-[#202321]'
+                        : 'border-[#E0DBD0] dark:border-[#3A403B] text-[#343A35] dark:text-[#E9E6DC] hover:bg-[#ECE8DE] dark:hover:bg-[#202321]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" />
@@ -594,16 +668,16 @@ export function Layout({
                 );
               })}
             </div>
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="pt-2 border-t border-[#E0DBD0] dark:border-[#3A403B] space-y-2.5">
               <PWAInstallControl variant="sidebar" />
               <button
                 type="button"
                 onClick={handleSignOutClick}
                 disabled={logoutBusy}
-                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                className="btn-tactile-secondary w-full text-xs"
               >
                 <ArrowLeftRight className="w-4 h-4" />
-                <span>{logoutBusy ? 'Returning...' : 'Switch Name / Landing'}</span>
+                <span>{logoutBusy ? 'Returning...' : 'Switch Workspace'}</span>
               </button>
             </div>
           </div>
